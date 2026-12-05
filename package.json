@@ -1,0 +1,81 @@
+{
+  "name": "annoprint",
+  "version": "0.1.0",
+  "description": "Annotations on print, captured: turn a photo of a hand-annotated printed PDF into anchored, structured annotations (W3C Web Annotation compatible) and an HTML replica of the document with annotation layers. Agent-first: a CLI and a shipped skill for voice-directed capture.",
+  "author": "Thor Whalen",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thorwhalen/annoprint.git"
+  },
+  "homepage": "https://github.com/thorwhalen/annoprint#readme",
+  "bugs": {
+    "url": "https://github.com/thorwhalen/annoprint/issues"
+  },
+  "keywords": [
+    "annotation",
+    "annotations",
+    "web-annotation",
+    "text-quote-selector",
+    "pdf",
+    "handwriting",
+    "ocr",
+    "paper",
+    "agent",
+    "cli"
+  ],
+  "bin": {
+    "annoprint": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
+    },
+    "./replica-template.html": "./dist/replica-template.html",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "skills",
+    "docs",
+    "examples",
+    "LICENSES",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "scripts": {
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsup && node scripts/build-viewer.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "prepack": "npm run build"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "pdfjs-dist": "^6.5.438",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@fontsource-variable/source-serif-4": "^5.3.1",
+    "@types/node": "^26.6.11",
+    "approx-string-match": "^2.0.3",
+    "esbuild": "^0.28.2",
+    "lucide-static": "^1.87.0",
+    "pdf-lib": "^1.17.1",
+    "tsup": "^8.5.1",
+    "typescript": "~5.9.3",
+    "vitest": "^3.2.7"
+  }
+}
