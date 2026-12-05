@@ -1,0 +1,277 @@
+{
+  "schema": "annoprint/annotation-set/0.1",
+  "id": "weekly-plan",
+  "title": "Notes on The Weekly Plan",
+  "source": {
+    "title": "The Weekly Plan",
+    "uri": "tests/fixtures/sample.pdf",
+    "sha256": "05e2f6edc724c411a5770be6c1957181e3307acdbeaaf3970aeecf27ebd33df1",
+    "fingerprint": "80616838f7f944846e27ecc426e6847d",
+    "pages": [
+      {
+        "n": 1,
+        "width": 595.28,
+        "height": 841.89,
+        "textHash": "lxft3s"
+      }
+    ],
+    "textModel": "pdfjs-runs/1",
+    "boxModel": "helvetica-estimate/1"
+  },
+  "capture": {
+    "method": "photo+voice",
+    "by": "an example reader",
+    "at": "2026-12-04"
+  },
+  "categories": [
+    {
+      "id": "question",
+      "label": "Question"
+    },
+    {
+      "id": "idea",
+      "label": "Idea"
+    },
+    {
+      "id": "concern",
+      "label": "Concern"
+    }
+  ],
+  "annotations": [
+    {
+      "id": "A1",
+      "order": 1,
+      "mark": "underline",
+      "targets": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "share it before nine",
+            "prefix": "reads is a wish. Write it down, ",
+            "suffix": ", and keep it to one page. Steps",
+            "occurrence": 1
+          },
+          "position": {
+            "start": 144,
+            "end": 164
+          },
+          "box": {
+            "x": 0.0672,
+            "y": 0.1821,
+            "w": 0.1582,
+            "h": 0.0131
+          },
+          "rects": [
+            {
+              "x": 0.0672,
+              "y": 0.1821,
+              "w": 0.1582,
+              "h": 0.0131
+            }
+          ],
+          "unique": "share it before nine"
+        }
+      ],
+      "ocr": {
+        "raw": "why 9?",
+        "text": "why 9?",
+        "confidence": "high"
+      },
+      "title": "Why must the plan go out before nine?",
+      "commentary": "Nine is when the first meeting starts, so a plan sent later is read **after** decisions are made.\n\n- Is nine a hard deadline or a habit?\n- What happens on days with no morning meeting?",
+      "status": "confirmed",
+      "category": "question",
+      "questions": [
+        "Is nine a hard deadline?"
+      ]
+    },
+    {
+      "id": "A2",
+      "order": 2,
+      "mark": "circle",
+      "targets": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "Why it",
+            "prefix": " goal: done, moved, or dropped. ",
+            "suffix": " moved is written next to it, in",
+            "occurrence": 2
+          },
+          "position": {
+            "start": 423,
+            "end": 429
+          },
+          "box": {
+            "x": 0.7029,
+            "y": 0.1821,
+            "w": 0.0513,
+            "h": 0.0131
+          },
+          "rects": [
+            {
+              "x": 0.7029,
+              "y": 0.1821,
+              "w": 0.0513,
+              "h": 0.0131
+            }
+          ],
+          "unique": "Why it moved"
+        }
+      ],
+      "ocr": {
+        "raw": "who writes it?",
+        "confidence": "medium"
+      },
+      "title": "Who writes the reason a goal moved?",
+      "commentary": "Our reading (to confirm): the goal's owner writes the one line, not the person who did the work.",
+      "status": "to-confirm",
+      "category": "question"
+    },
+    {
+      "id": "A3",
+      "order": 3,
+      "mark": "margin-note",
+      "targets": [
+        {
+          "page": 1,
+          "box": {
+            "x": 0.56,
+            "y": 0.27,
+            "w": 0.36,
+            "h": 0.05
+          }
+        }
+      ],
+      "ocr": {
+        "raw": "add a template?",
+        "confidence": "low"
+      },
+      "title": "A one-page template would help",
+      "status": "draft",
+      "category": "idea"
+    },
+    {
+      "id": "A4",
+      "order": 4,
+      "mark": "arrow",
+      "targets": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "Name an owner for every goal",
+            "prefix": "goals; say why each matters. 3. ",
+            "suffix": ". 4. Flag anything blocked and w",
+            "occurrence": 1
+          },
+          "position": {
+            "start": 275,
+            "end": 303
+          },
+          "box": {
+            "x": 0.0877,
+            "y": 0.2724,
+            "w": 0.2475,
+            "h": 0.0131
+          },
+          "rects": [
+            {
+              "x": 0.0877,
+              "y": 0.2724,
+              "w": 0.2475,
+              "h": 0.0131
+            }
+          ],
+          "unique": "Name an owner for every goal",
+          "role": "from"
+        },
+        {
+          "page": 1,
+          "quote": {
+            "exact": "An owner is not the person who does the work",
+            "prefix": "next to it, in one line. Owners ",
+            "suffix": "; it is the person who says when",
+            "occurrence": 1
+          },
+          "position": {
+            "start": 479,
+            "end": 523
+          },
+          "box": {
+            "x": 0.5376,
+            "y": 0.2557,
+            "w": 0.379,
+            "h": 0.0131
+          },
+          "rects": [
+            {
+              "x": 0.5376,
+              "y": 0.2557,
+              "w": 0.379,
+              "h": 0.0131
+            }
+          ],
+          "unique": "An owner is not the person who does the work",
+          "role": "to"
+        }
+      ],
+      "ocr": {
+        "raw": "see definition →"
+      },
+      "title": "\"Owner\" is defined only in the right column",
+      "commentary": "The step names owners before the page says what an owner is.",
+      "status": "confirmed",
+      "category": "concern",
+      "related": [
+        {
+          "label": "W3C Web Annotation Data Model, selectors",
+          "url": "https://www.w3.org/TR/annotation-model/",
+          "selector": {
+            "type": "TextQuoteSelector",
+            "exact": "Text Quote Selector"
+          }
+        }
+      ],
+      "see": [
+        "A2"
+      ]
+    },
+    {
+      "id": "A5",
+      "order": 5,
+      "mark": "highlight",
+      "targets": [
+        {
+          "page": 1,
+          "quote": {
+            "exact": "F I E L D N O T E S",
+            "suffix": " The Weekly Plan How a small tea",
+            "occurrence": 1
+          },
+          "position": {
+            "start": 0,
+            "end": 19
+          },
+          "box": {
+            "x": 0.0672,
+            "y": 0.0414,
+            "w": 0.1688,
+            "h": 0.0107
+          },
+          "rects": [
+            {
+              "x": 0.0672,
+              "y": 0.0414,
+              "w": 0.1688,
+              "h": 0.0107
+            }
+          ],
+          "unique": "F I E L D N O T E S"
+        }
+      ],
+      "title": "Keep this as a series",
+      "status": "confirmed",
+      "category": "idea"
+    }
+  ]
+}

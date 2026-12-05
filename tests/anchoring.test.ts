@@ -1,0 +1,148 @@
+import { readFileSync } from 'node:fs';
+import { beforeAll, describe as group, expect, it } from 'vitest';
+import { readPdf } from '../src/node-io';
+import { candidates, describe, resolveTarget, uniqueWindow, reanchor } from '../src/anchoring';
+import { findQuote } from '../src/vendor/annoquest-anchor';
+import type { PageText, PdfText } from '../src/pdf';
+import type { Quote } from '../src/schema';
+import type { Quote as VendoredQuote } from '../src/vendor/annoquest-anchor';
+
+// Type-level: a stored quote is always something the vendored anchoring core accepts.
+const _quoteFits = (q: Quote): VendoredQuote => q;
+void _quoteFits;
+
+let pdf: PdfText;
+let page: PageText;
+beforeAll(async () => {
+  pdf = await readPdf(new Uint8Array(readFileSync(new URL('./fixtures/sample.pdf', import.meta.url))));
+  page = pdf.pages[0]!;
+});
+
+const at = (p: PageText, s: string, nth = 1) => {
+  let i = -1;
+  for (let k = 0; k < nth; k++) i = p.text.indexOf(s, i + 1);
+  return i;
+};
+
+group('the page model', () => {
+  it('reads the page text in canonical order with a box per character', () => {
+    expect(page.n).toBe(1);
+    expect(page.text.startsWith('F I E L D N O T E S The Weekly Plan')).toBe(true);
+    expect(page.boxes.length).toBe(4 * page.text.length);
+    expect(pdf.fingerprint).toMatch(/^[0-9a-f]+$/);
+  });
+
+  it('places boxes where the text is (top-left fractions)', () => {
+    // "The Weekly Plan" is drawn at x=40, baseline y=770 on an 842-high page.
+    const i = at(page, 'The Weekly Plan');
+    const x0 = page.boxes[4 * i]!;
+    const y1 = page.boxes[4 * i + 3]!;
+    expect(x0).toBeCloseTo(40 / 595.28, 2);
+    expect(y1).toBeGreaterThan(1 - 770 / 841.89 - 0.01);
+    expect(y1).toBeLessThan(1 - 770 / 841.89 + 0.02);
+  });
+});
+
+group('finding a quote', () => {
+  it('finds a unique quote and says so', () => {
+    const r = resolveTarget(pdf.pages, { page: 1, quote: 'share it before nine' });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.how).toBe('exact');
+    expect(r.target.quote!.exact).toBe('share it before nine');
+    expect(r.target.quote!.occurrence).toBe(1);
+    expect(r.target.unique).toBe('share it before nine');
+    expect(r.target.rects!.length).toBe(1);
+    expect(r.target.box!.x).toBeCloseTo(40 / 595.28, 2);
+  });
+
+  it('refuses to guess between repeats, and lists them', () => {
+    const r = resolveTarget(pdf.pages, { page: 1, quote: 'Why it' });
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toBe('ambiguous');
+    expect(r.candidates!.length).toBe(2);
+    expect(r.candidates![1]!.context).toContain('[Why it] moved');
+  });
+
+  it('decides between repeats with a `near` hint (printed text just before)', () => {
+    const r = resolveTarget(pdf.pages, { page: 1, quote: 'Why it', near: 'Review' });
+    expect(r.ok && r.decidedBy).toBe('near');
+    if (!r.ok) return;
+    expect(r.target.position!.start).toBe(at(page, 'Why it', 2));
+    expect(r.target.quote!.occurrence).toBe(2);
+    // The shortest unique window of whole words: the owner's "context as the key".
+    expect(r.target.unique).toBe('Why it moved');
+  });
+
+  it('decides with the quote\'s own context, then with an occurrence, then with the photo box', () => {
+    const ctx = resolveTarget(pdf.pages, { page: 1, quote: { exact: 'Why it', suffix: ' matters' } });
+    expect(ctx.ok && ctx.decidedBy).toBe('context');
+    const occ = resolveTarget(pdf.pages, { page: 1, quote: { exact: 'Why it', occurrence: 2 } });
+    expect(occ.ok && occ.target.position!.start).toBe(at(page, 'Why it', 2));
+    // The right column starts at x=320/595 ≈ 0.54; a mark read there picks the second one.
+    const box = resolveTarget(pdf.pages, { page: 1, quote: 'Why it', box: { x: 0.55, y: 0.18, w: 0.1, h: 0.02 } });
+    expect(box.ok && box.decidedBy).toBe('box');
+    expect(box.ok && box.target.position!.start).toBe(at(page, 'Why it', 2));
+  });
+
+  it('matches letter-spaced headings by ignoring spaces', () => {
+    const r = resolveTarget(pdf.pages, { page: 1, quote: 'FIELD NOTES' });
+    expect(r.ok && r.how).toBe('spaceless');
+    expect(r.ok && r.target.quote!.exact).toBe('F I E L D N O T E S');
+  });
+
+  it('matches an imperfect reading of the print approximately, and stores the printed text', () => {
+    const r = resolveTarget(pdf.pages, { page: 1, quote: 'Flag anythng blocked and who can unblok it' });
+    expect(r.ok && r.how).toBe('fuzzy');
+    expect(r.ok && r.target.quote!.exact).toBe('Flag anything blocked and who can unblock it');
+  });
+
+  it('folds typographic quotes', () => {
+    const r = resolveTarget(pdf.pages, { page: 1, quote: '"Done" means' });
+    expect(r.ok && r.target.quote!.exact).toBe('“Done” means');
+  });
+
+  it('says plainly when the text is not on the page', () => {
+    const r = resolveTarget(pdf.pages, { page: 1, quote: 'quarterly revenue forecast' });
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.reason).toBe('not-found');
+    expect(resolveTarget(pdf.pages, { page: 3, quote: 'x' })).toMatchObject({ ok: false, reason: 'no-page' });
+  });
+
+  it('keeps a region with no text as a box', () => {
+    const r = resolveTarget(pdf.pages, { page: 1, box: { x: 0.7, y: 0.4, w: 0.2, h: 0.05 } });
+    expect(r.ok && r.target).toEqual({ page: 1, box: { x: 0.7, y: 0.4, w: 0.2, h: 0.05 } });
+  });
+});
+
+group('describing an anchor', () => {
+  it('stores 32 chars of context and the anchoring core finds exactly that passage', () => {
+    const s = at(page, 'owner', 2);
+    const q = describe(page, s, s + 5);
+    expect(q.prefix!.length).toBe(32);
+    expect(q.suffix!.length).toBe(32);
+    const r = findQuote(page.text, q);
+    expect(r.ok && r.match.start).toBe(s);
+  });
+
+  it('finds the shortest unique window, right side first', () => {
+    const s = at(page, 'goal', 1);
+    const w = uniqueWindow(page, s, s + 4)!;
+    expect(page.text.split(w).length - 1).toBe(1);
+    expect(w.split(' ').length).toBeLessThanOrEqual(4);
+  });
+
+  it('re-anchors after the page changed, and reports it as approximate', () => {
+    const r = resolveTarget(pdf.pages, { page: 1, quote: 'Name an owner for every goal' });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const edited: PageText = { ...page, text: page.text.replace('Name an owner for every goal', 'Name one owner for every goal') };
+    expect(reanchor(page, r.target)?.how).toBe('exact');
+    expect(reanchor(edited, r.target)?.how).toBe('fuzzy');
+  });
+
+  it('lists every candidate of a repeated word (case-sensitive: "Owners" is not "owner")', () => {
+    expect(candidates(page, 'owner').length).toBe(3);
+  });
+});

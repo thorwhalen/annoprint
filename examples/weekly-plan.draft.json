@@ -1,0 +1,38 @@
+{
+  "id": "weekly-plan",
+  "title": "Notes on The Weekly Plan",
+  "source": { "title": "The Weekly Plan", "uri": "tests/fixtures/sample.pdf" },
+  "capture": { "method": "photo+voice", "by": "an example reader", "at": "2026-12-04" },
+  "categories": [
+    { "id": "question", "label": "Question" },
+    { "id": "idea", "label": "Idea" },
+    { "id": "concern", "label": "Concern" }
+  ],
+  "annotations": [
+    { "id": "A1", "mark": "underline", "status": "confirmed", "category": "question",
+      "targets": [{ "page": 1, "quote": "share it before nine" }],
+      "ocr": { "raw": "why 9?", "text": "why 9?", "confidence": "high" },
+      "title": "Why must the plan go out before nine?",
+      "commentary": "Nine is when the first meeting starts, so a plan sent later is read **after** decisions are made.\n\n- Is nine a hard deadline or a habit?\n- What happens on days with no morning meeting?",
+      "questions": ["Is nine a hard deadline?"] },
+    { "id": "A2", "mark": "circle", "status": "to-confirm", "category": "question",
+      "targets": [{ "page": 1, "quote": "Why it", "near": "Review" }],
+      "ocr": { "raw": "who writes it?", "confidence": "medium" },
+      "title": "Who writes the reason a goal moved?",
+      "commentary": "Our reading (to confirm): the goal's owner writes the one line, not the person who did the work." },
+    { "id": "A3", "mark": "margin-note", "status": "draft", "category": "idea",
+      "targets": [{ "page": 1, "box": { "x": 0.56, "y": 0.27, "w": 0.36, "h": 0.05 } }],
+      "ocr": { "raw": "add a template?", "confidence": "low" },
+      "title": "A one-page template would help" },
+    { "id": "A4", "mark": "arrow", "status": "confirmed", "category": "concern",
+      "targets": [{ "page": 1, "quote": "Name an owner for every goal", "role": "from" }, { "page": 1, "quote": "An owner is not the person who does the work", "role": "to" }],
+      "ocr": { "raw": "see definition →" },
+      "title": "\"Owner\" is defined only in the right column",
+      "commentary": "The step names owners before the page says what an owner is.",
+      "see": ["A2"],
+      "related": [{ "label": "W3C Web Annotation Data Model, selectors", "url": "https://www.w3.org/TR/annotation-model/", "selector": { "type": "TextQuoteSelector", "exact": "Text Quote Selector" } }] },
+    { "id": "A5", "mark": "highlight", "status": "confirmed", "category": "idea",
+      "targets": [{ "page": 1, "quote": "FIELD NOTES" }],
+      "title": "Keep this as a series" }
+  ]
+}

@@ -1,0 +1,171 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { beforeAll, expect, it } from 'vitest';
+import { readPdf } from '../src/node-io';
+import { anchorSet, checkSet } from '../src/capture';
+import { fromMarkdown, toMarkdown } from '../src/markdown';
+import { toW3C } from '../src/w3c';
+import { buildReplica } from '../src/node-io';
+import { AnnotationSet, type AnnotationSetInput } from '../src/schema';
+import type { PdfText } from '../src/pdf';
+
+const pdfBytes = new Uint8Array(readFileSync(new URL('./fixtures/sample.pdf', import.meta.url)));
+let pdf: PdfText;
+beforeAll(async () => {
+  pdf = await readPdf(pdfBytes);
+});
+
+const draft: AnnotationSetInput = {
+  schema: 'annoprint/annotation-set/0.1',
+  id: 'weekly-plan',
+  source: { title: 'The Weekly Plan', uri: 'file:sample.pdf' },
+  categories: [{ id: 'question', label: 'Question' }],
+  annotations: [
+    { id: 'A1', mark: 'underline', status: 'confirmed', targets: [{ page: 1, quote: 'share it before nine' }], ocr: { raw: 'why 9?', confidence: 'medium' }, title: 'Why before nine?', category: 'question', questions: ['Is nine a hard deadline?'] },
+    { id: 'A2', mark: 'circle', status: 'to-confirm', targets: [{ page: 1, quote: 'Why it', near: 'Review' }], ocr: { raw: 'who writes it?' }, title: 'Who writes the reason?', commentary: 'Our reading (to confirm): the owner writes it.' },
+    { id: 'A3', mark: 'margin-note', status: 'draft', targets: [{ page: 1, box: { x: 0.75, y: 0.5, w: 0.2, h: 0.06 } }], ocr: { raw: 'add a template?' } },
+    { id: 'A4', mark: 'arrow', status: 'draft', targets: [{ page: 1, quote: 'Name an owner', role: 'from' }, { page: 1, quote: 'An owner is not the person', role: 'to' }], title: 'Owners are defined on the right', see: ['A2'] },
+    { id: 'A5', mark: 'underline', status: 'draft', targets: [{ page: 1, quote: 'Why it' }], title: 'Ambiguous on purpose' },
+  ],
+};
+
+it('anchors a draft set, keeping what it cannot anchor and saying why', () => {
+  const { set, problems, notes } = anchorSet(draft, pdf);
+  expect(set.schema).toBe('annoprint/annotation-set/0.1');
+  expect(set.source.pages![0]).toMatchObject({ n: 1 });
+  expect(set.source.textModel).toBe('pdfjs-runs/1');
+  expect(set.annotations.map((a) => a.order)).toEqual([1, 2, 3, 4, 5]);
+  expect(problems).toHaveLength(1);
+  expect(problems[0]).toMatchObject({ annotation: 'A5', reason: 'ambiguous' });
+  expect(set.annotations[4]!.targets[0]!.quote!.exact).toBe('Why it');
+  expect(notes.find((n) => n.annotation === 'A2')!.decidedBy).toBe('near');
+  expect(set.annotations[3]!.targets.map((t) => t.role)).toEqual(['from', 'to']);
+  expect(AnnotationSet.safeParse(set).success).toBe(true);
+  // How a reading was confirmed is its own field, not a confidence value.
+  const verified = { ...set, annotations: [{ ...set.annotations[0]!, ocr: { raw: 'why 9?', text: 'why 9?', confidence: 'medium', verified: 'voice' } }] };
+  expect(AnnotationSet.safeParse(verified).success).toBe(true);
+  expect(AnnotationSet.safeParse({ ...verified, annotations: [{ ...verified.annotations[0], ocr: { raw: 'x', confidence: 'verified-by-voice' } }] }).success).toBe(false);
+});
+
+it('checks a set against its PDF and against a changed one', () => {
+  const { set } = anchorSet({ ...draft, annotations: draft.annotations.slice(0, 4) }, pdf);
+  expect(checkSet(set, pdf)).toMatchObject({ ok: true, problems: [] });
+  const changed: PdfText = { pages: [{ ...pdf.pages[0]!, text: pdf.pages[0]!.text.replace('share it before nine', 'send it by noon') }] };
+  const r = checkSet(set, changed);
+  expect(r.ok).toBe(false);
+  expect(r.problems[0]).toMatchObject({ annotation: 'A1', reason: 'orphan' });
+  expect(r.warnings.some((w) => w.reason === 'page-changed')).toBe(true);
+});
+
+it('round-trips through Markdown', () => {
+  const { set } = anchorSet({ ...draft, annotations: draft.annotations.slice(0, 4) }, pdf);
+  const md = toMarkdown(set);
+  expect(md).toContain('### A2 — Who writes the reason?');
+  // The quote is written in bold inside its shortest unique window, so it reads naturally and
+  // re-anchors by its own context.
+  expect(md).toContain('page 1, "**Why it** moved"');
+  const back = fromMarkdown(md);
+  expect(back.map((a) => a.id)).toEqual(['A1', 'A2', 'A3', 'A4']);
+  expect(back[1]!.targets[0]!.quote).toEqual({ exact: 'Why it', suffix: ' moved' });
+  const again = anchorSet({ ...draft, annotations: back.filter((a) => a.id !== 'A3') }, pdf);
+  expect(again.problems).toEqual([]);
+  expect(again.set.annotations[1]!.targets[0]!.position!.start).toBe(anchorSet(draft, pdf).set.annotations[1]!.targets[0]!.position!.start);
+  expect(again.set.annotations[0]!.ocr!.raw).toBe('why 9?');
+});
+
+it('reads the issue-comment format people write by hand', () => {
+  const md = `Some intro text that is not an annotation.
+
+### B1 — "Pick three goals": why three?
+**Anchor:** Steps list, "**Pick three goals**".
+**OCR:** "why 3?"; "not 5?"
+**Commentary:** Our understanding (to confirm): three keeps the page short.
+- second line as a bullet
+
+---
+
+### B2 — Owners: who decides?
+**Anchor:** box "**An owner is not the person who does the work**" (right column).
+**OCR:** "decides done?"
+**Commentary:** Clear.
+`;
+  const anns = fromMarkdown(md);
+  expect(anns).toHaveLength(2);
+  expect(anns[0]).toMatchObject({ id: 'B1', title: '"Pick three goals": why three?', status: 'to-confirm', ocr: { raw: 'why 3?; not 5?' } });
+  expect(anns[0]!.targets[0]).toMatchObject({ quote: 'Pick three goals', near: 'Steps list' });
+  expect(anns[0]!.commentary).toContain('- second line as a bullet');
+  expect(anns[1]!.status).toBe('confirmed');
+  const { problems } = anchorSet({ id: 'x', source: { title: 't' }, annotations: anns }, pdf);
+  expect(problems).toEqual([]);
+});
+
+it('reads the words around a bold span inside quotes as its context, and the mark from the words', () => {
+  const md = `### C1 — Which owner?
+**Anchor:** right column, "Owners An **owner** is not the person" (circled).
+**OCR:** "who?"
+
+### C2 — Why it, again
+**Anchor:** Review, "On Friday the team checks each goal: done, moved, or dropped. **Why it** moved..." (underlined).
+
+### C3 — The title
+**Anchor:** page header, above "The Weekly Plan" (whole page).
+**OCR:** "keep short" (first read as "keep shirt")
+`;
+  const anns = fromMarkdown(md);
+  expect(anns[0]!.targets[0]).toMatchObject({ near: 'right column', quote: { exact: 'owner', prefix: 'Owners An ', suffix: ' is not the person' } });
+  expect(anns[0]!.mark).toBe('circle');
+  expect(anns[1]!.mark).toBe('underline');
+  expect(anns[1]!.targets[0]!.quote).toMatchObject({ exact: 'Why it', suffix: ' moved' });
+  expect(anns[2]!.targets[0]).toMatchObject({ quote: 'The Weekly Plan', near: 'page header, above' });
+  expect(anns[2]!.ocr).toEqual({ raw: 'keep shirt', text: 'keep short' });
+  const { problems, notes } = anchorSet({ id: 'x', source: { title: 't' }, annotations: anns }, pdf);
+  expect(problems).toEqual([]);
+  expect(notes.find((n) => n.annotation === 'C1')!.decidedBy).toBe('context');
+});
+
+it('reads any 0.x set, keeps unknown keys, and warns when the text model changed', () => {
+  const { set } = anchorSet({ ...draft, annotations: draft.annotations.slice(0, 1) }, pdf);
+  const later = { ...set, schema: 'annoprint/annotation-set/0.2', future: { kept: true }, annotations: [{ ...set.annotations[0]!, agentNote: 'from a model', targets: [{ ...set.annotations[0]!.targets[0]!, note: 'the line, not the heading' }] }] };
+  const parsed = AnnotationSet.parse(later) as Record<string, unknown>;
+  expect(parsed.future).toEqual({ kept: true });
+  expect(AnnotationSet.safeParse({ ...later, schema: 'annoprint/annotation-set/1.0' }).success).toBe(false);
+  expect(set.source.boxModel).toBe('helvetica-estimate/1');
+  const other = { ...set, source: { ...set.source, textModel: 'some-other/2' } };
+  expect(checkSet(other, pdf).warnings.some((w) => w.reason === 'text-model-changed')).toBe(true);
+});
+
+it('exports W3C Web Annotation JSON-LD', () => {
+  const { set } = anchorSet({ ...draft, annotations: draft.annotations.slice(0, 4) }, pdf);
+  const w = toW3C(set) as any;
+  expect(w.type).toBe('AnnotationCollection');
+  expect(w.first.items).toHaveLength(4);
+  const a1 = w.first.items[0];
+  expect(a1.target.selector).toMatchObject({ type: 'FragmentSelector', value: 'page=1' });
+  expect(a1.target.selector.refinedBy[0]).toMatchObject({ type: 'TextQuoteSelector', exact: 'share it before nine' });
+  expect(a1.motivation).toBe('questioning');
+  const a3 = w.first.items[2];
+  expect(a3.target.selector.refinedBy.value).toMatch(/^xywh=percent:75,50,20,6$/);
+  expect(Array.isArray(w.first.items[3].target)).toBe(true);
+});
+
+it('builds a self-contained replica page', async () => {
+  const { set } = anchorSet({ ...draft, annotations: draft.annotations.slice(0, 4) }, pdf);
+  const template = '<title>Annotations</title><script id="d">/*DATA*/</script><script id="p">/*PDF*/</script>';
+  const html = await buildReplica({ ...set, title: 'A <b> title' }, pdfBytes, { template });
+  expect(html).toContain('<title>A &lt;b&gt; title · annotations</title>');
+  expect(html).toContain('\\u003cb>');
+  expect(html).not.toContain('<b>');
+  expect(html).toContain(Buffer.from(pdfBytes).toString('base64').slice(0, 40));
+});
+
+it('the CLI anchors, checks and exports (one command end to end)', () => {
+  const dir = new URL('./', import.meta.url).pathname;
+  const tmp = execFileSync('mktemp', ['-d']).toString().trim();
+  const draftFile = `${tmp}/draft.json`;
+  writeFileSync(draftFile, JSON.stringify({ ...draft, annotations: draft.annotations.slice(0, 4) }));
+  const run = (...args: string[]) => execFileSync('npx', ['tsx', `${dir}../src/cli.ts`, ...args], { encoding: 'utf8' });
+  const r = JSON.parse(run('anchor', draftFile, '--pdf', `${dir}fixtures/sample.pdf`, '--out', `${tmp}/set.json`));
+  expect(r).toMatchObject({ annotations: 4, problems: [] });
+  expect(JSON.parse(run('check', `${tmp}/set.json`, '--pdf', `${dir}fixtures/sample.pdf`)).ok).toBe(true);
+  expect(run('export', `${tmp}/set.json`, '--format', 'md')).toContain('### A1 — Why before nine?');
+}, 60_000);

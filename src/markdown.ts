@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thor Whalen
+/**
+ * Markdown in and out: one section per annotation, the shape people write by hand in an issue
+ * or a document, one comment per annotation if they like.
+ *
+ *     ### A2 — "Pick three goals": why three?
+ *     **Anchor:** Steps list, "**Pick three goals**; say why each matters".
+ *     **OCR:** "why 3?"
+ *     **Commentary:** Free text, several lines and bullets allowed.
+ *
+ * Reading: the heading gives the id and the title; in the Anchor line, each bold span is a
+ * quote of printed text (a target); inside a quoted passage the rest of the passage is that quote's
+ * context, and the words before the passage are a `near` hint; the
+ * OCR line's quoted strings are the raw reading; Commentary runs to the next field, heading or
+ * `---`. Anything else in a section is added to the commentary rather than dropped.
+ * Writing produces the same shape, with the shortest unique window as a readable anchor.
+ */
+import type { AnnotationInput, AnnotationSet, TargetInput } from './schema';
+
+const HEADING = /^#{2,4}\s+([A-Za-z]*\d+[A-Za-z0-9.-]*)\s*[—–:-]\s*(.*)$/;
+const FIELD = /^\*\*(Anchor|OCR|Commentary|Title|Mark|Page|Category|Questions?)\s*:\*\*\s*(.*)$/i;
+
+const unquote = (s: string) => s.trim().replace(/^["“”']+|["“”'.,;]+$/g, '').trim();
+
+/** Words people use for a mark in an Anchor line ("circled", "underlined"), to its `mark`. */
+const MARK_WORDS: [RegExp, AnnotationInput['mark']][] = [
+  [/\bcircled?\b/i, 'circle'],
+  [/\bunderlined?\b/i, 'underline'],
+  [/\bhighlighted\b/i, 'highlight'],
+  [/\bboxed\b/i, 'box'],
+  [/\bbracket(ed)?\b/i, 'bracket'],
+  [/\b(struck|crossed out|strike)\b/i, 'strike'],
+  [/\bquestion mark\b/i, 'question-mark'],
+  [/\barrow\b/i, 'arrow'],
+  [/\bmargin note\b/i, 'margin-note'],
+];
+const markFromWords = (anchor: string): AnnotationInput['mark'] => MARK_WORDS.find(([re]) => re.test(anchor))?.[1] ?? 'other';
+
+const QUOTED = /["“]([^"”]*)["”]/g;
+const plain = (s: string) => s.replace(/\*\*/g, '');
+const trimDots = (s: string) => s.replace(/^\s*(…|\.\.\.)/, '').replace(/(…|\.\.\.)\s*$/, '');
+
+/**
+ * The targets an Anchor line names. Each bold span is printed text that was marked. When it sits
+ * inside a quoted passage (`"On Friday the team checks each **goal**: done"`), the rest of the
+ * passage is the quote's own context (a TextQuoteSelector's prefix and suffix), and the words
+ * before the opening quote are the `near` hint. With no bold at all, the first quoted passage is
+ * the quote.
+ */
+function anchorTargets(anchor: string, page: number, fallback: string): TargetInput[] {
+  const passages = [...anchor.matchAll(QUOTED)].map((m) => ({ start: m.index!, end: m.index! + m[0].length, inner: m[1]! }));
+  const nearOf = (upTo: number) =>
+    plain(anchor.slice(0, upTo)).replace(/["“”(]+\s*$/, '').trim().replace(/[,;:.]\s*$/, '').trim();
+  const bolds = [...anchor.matchAll(/\*\*(.+?)\*\*/g)];
+  if (!bolds.length) {
+    const first = passages.find((q) => q.inner.trim());
+    if (!first) return [{ page, quote: unquote(anchor) || fallback }];
+    const near = nearOf(first.start);
+    return [{ page, quote: trimDots(first.inner).trim(), ...(near ? { near } : {}) }];
+  }
+  return bolds.map((b, i) => {
+    const exact = b[1]!.trim();
+    const at = b.index!;
+    const inside = passages.find((q) => q.start < at && at < q.end);
+    const nearText = nearOf(inside ? inside.start : at);
+    const near = i === 0 && nearText ? { near: nearText } : {};
+    if (!inside) return { page, quote: exact, ...near };
+    const innerStart = inside.start + 1;
+    const prefix = trimDots(plain(anchor.slice(innerStart, at)));
+    const suffix = trimDots(plain(anchor.slice(at + b[0].length, inside.end - 1)));
+    const quote = prefix || suffix ? { exact, ...(prefix ? { prefix } : {}), ...(suffix ? { suffix } : {}) } : exact;
+    return { page, quote, ...near };
+  });
+}
+
+/** Parse Markdown sections into draft annotations (to be anchored with `anchorSet`). */
+export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): AnnotationInput[] {
+  const out: AnnotationInput[] = [];
+  let cur: { id: string; title: string; fields: Record<string, string[]>; field: string } | undefined;
+  const flush = () => {
+    if (!cur) return;
+    const f = cur.fields;
+    const anchor = (f.anchor ?? []).join(' ');
+    const pg = Number((f.page ?? [])[0]) || page;
+    const targets = anchorTargets(anchor, pg, cur.title);
+    const ocrAll = (f.ocr ?? []).join(' ');
+    // toMarkdown writes a corrected reading followed by `(first read as "…")`: that is the raw one.
+    const firstRead = /\(first read as ["“]([^"”]+)["”]\)/.exec(ocrAll);
+    const ocrLine = ocrAll.replace(/\(first read as [^)]*\)/, '');
+    const ocrQuotes = [...ocrLine.matchAll(/["“]([^"”]+)["”]/g)].map((m) => m[1]!.trim());
+    const read = ocrQuotes.length ? ocrQuotes.join('; ') : unquote(ocrLine);
+    const raw = firstRead ? firstRead[1]!.trim() : read;
+    const commentary = [...(f.commentary ?? []), ...(f._rest ?? [])].join('\n').trim();
+    const questions = (f.questions ?? f.question ?? []).join('\n').split('\n').map((s) => s.replace(/^[-*]\s*/, '').trim()).filter(Boolean);
+    const mark = (f.mark ?? [])[0]?.trim();
+    const category = (f.category ?? [])[0]?.trim();
+    out.push({
+      id: cur.id,
+      title: cur.title,
+      targets,
+      ...(raw ? { ocr: { raw, text: read || raw } } : {}),
+      ...(commentary ? { commentary } : {}),
+      ...(questions.length ? { questions } : {}),
+      ...(category ? { category } : {}),
+      mark: (mark as AnnotationInput['mark']) ?? markFromWords(anchor),
+      status: /to confirm/i.test(commentary) ? 'to-confirm' : 'confirmed',
+    } as AnnotationInput);
+    cur = undefined;
+  };
+  for (const line of md.split(/\r?\n/)) {
+    const h = HEADING.exec(line);
+    if (h) {
+      flush();
+      cur = { id: h[1]!, title: h[2]!.trim(), fields: {}, field: '_rest' };
+      continue;
+    }
+    if (!cur) continue;
+    if (/^\s*(---+|\*\*\*+)\s*$/.test(line) || /^#{1,4}\s/.test(line)) {
+      flush();
+      continue;
+    }
+    const m = FIELD.exec(line);
+    if (m) {
+      cur.field = m[1]!.toLowerCase();
+      (cur.fields[cur.field] ??= []).push(m[2]!);
+    } else if (line.trim() || cur.fields[cur.field]) {
+      (cur.fields[cur.field] ??= []).push(line);
+    }
+  }
+  flush();
+  return out;
+}
+
+/** Write a set as Markdown sections, one per annotation, in reading order. */
+export function toMarkdown(set: AnnotationSet): string {
+  const blocks = [...set.annotations]
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .map((a) => {
+      const anchors = a.targets
+        .map((t) => {
+          if (!t.quote) return `page ${t.page}, a region (no printed text)`;
+          const u = t.unique ?? t.quote.exact;
+          const at = u.indexOf(t.quote.exact);
+          const shown = at >= 0 ? `${u.slice(0, at)}**${t.quote.exact}**${u.slice(at + t.quote.exact.length)}` : `**${t.quote.exact}**`;
+          return `page ${t.page}, "${shown}"`;
+        })
+        .join('; ');
+      const lines = [`### ${a.id} — ${a.title ?? a.ocr?.text ?? a.ocr?.raw ?? ''}`.trimEnd(), `**Anchor:** ${anchors}.`];
+      if (a.ocr) lines.push(`**OCR:** "${a.ocr.text ?? a.ocr.raw}"${a.ocr.text && a.ocr.text !== a.ocr.raw ? ` (first read as "${a.ocr.raw}")` : ''}`);
+      if (a.mark !== 'other') lines.push(`**Mark:** ${a.mark}`);
+      if (a.commentary) lines.push(`**Commentary:** ${a.commentary}`);
+      if (a.questions?.length) lines.push('**Questions:**', ...a.questions.map((q) => `- ${q}`));
+      return lines.join('\n');
+    });
+  return blocks.join('\n\n---\n\n') + '\n';
+}

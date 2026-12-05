@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thor Whalen
+/**
+ * The page model: each page's text in one canonical linear order, with a box for every character.
+ *
+ * The order is pdf.js's: text runs in content-stream order, a single space where a run ends a
+ * line. It is the order a reader of the PDF's text layer gets, it is deterministic for a given
+ * file, and it is the order every offset in annoprint refers to (a `position` selector, an
+ * `occurrence`). It is not guaranteed to be visual reading order on multi-column pages; that is
+ * why the quote, not the offset, is the key of an anchor.
+ *
+ * pdf.js reports runs, not characters, so a character's box is estimated: the run's measured
+ * width is shared among its characters in proportion to Helvetica's advance widths. On
+ * proportional sans and serif fonts the error is a fraction of a character, which is enough to
+ * draw a highlight; exact glyph boxes can come later from the browser's text layer.
+ *
+ * Pure: no pdf.js import here, so the browser page can use it on text pdf.js already gave it.
+ * Reading a PDF file is `readPdf` in read.ts.
+ */
+import { charWidth } from './metrics';
+
+/** Names how page text and offsets are produced; bump it if `pageFromItems` changes what text it builds. */
+export const TEXT_MODEL = 'pdfjs-runs/1';
+/** How character boxes are measured: Helvetica width ratios over each pdf.js run (an estimate; exact glyph boxes are a later model). */
+export const BOX_MODEL = 'helvetica-estimate/1';
+
+/** A box as fractions of the page's width and height, origin at the top left. */
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface PageText {
+  /** Page number, from 1. */
+  n: number;
+  /** Page size in PDF points. */
+  width: number;
+  height: number;
+  /** The page's text in canonical order (not folded). */
+  text: string;
+  /** For each char of `text`: its box as [x0, y0, x1, y1] fractions, top-left origin; a joining space gets a zero-width box at the end of the run before it. */
+  boxes: Float32Array;
+}
+
+export interface PdfText {
+  pages: PageText[];
+  /** The PDF's first /ID entry, when it has one (a version fingerprint). */
+  fingerprint?: string;
+}
+
+export interface Item {
+  str: string;
+  hasEOL: boolean;
+  transform: number[];
+  width: number;
+  height: number;
+}
+
+/** Build one page's text and boxes from pdf.js text items. Exported for tests. */
+export function pageFromItems(n: number, width: number, height: number, items: Item[]): PageText {
+  let text = '';
+  const boxes: number[] = [];
+  const pushChar = (ch: string, x0: number, y0: number, x1: number, y1: number) => {
+    text += ch;
+    boxes.push(x0 / width, 1 - y1 / height, x1 / width, 1 - y0 / height);
+  };
+  let lastEnd: [number, number, number] = [0, 0, 0];
+  const space = () => {
+    if (!text.length || text.endsWith(' ')) return;
+    const [x, y0, y1] = lastEnd;
+    pushChar(' ', x, y0, x, y1);
+  };
+  for (const it of items) {
+    const [a, b, , d, e, f] = it.transform as [number, number, number, number, number, number];
+    // Font size from the text matrix; the run's baseline is at (e, f). Rotated text gets its
+    // axis-aligned approximation.
+    const size = Math.hypot(a, b) || Math.abs(d) || it.height;
+    const y0 = f - 0.22 * size; // descender
+    const y1 = f + 0.78 * size; // ascender
+    const chars = Array.from(it.str);
+    if (chars.length) {
+      const weights = chars.map(charWidth);
+      const total = weights.reduce((s, w) => s + w, 0) || chars.length;
+      let x = e;
+      chars.forEach((ch, i) => {
+        const w = (it.width * weights[i]!) / total;
+        pushChar(ch, x, y0, x + w, y1);
+        x += w;
+      });
+      lastEnd = [e + it.width, y0, y1];
+    }
+    if (it.hasEOL) space();
+  }
+  return { n, width, height, text, boxes: Float32Array.from(boxes) };
+}
+
+/** The union box of chars `[start, end)` on a page, as one rectangle per line. */
+export function boxesOf(page: PageText, start: number, end: number): Box[] {
+  const lines: Box[] = [];
+  let cur: [number, number, number, number] | undefined;
+  const flush = () => {
+    if (cur) lines.push({ x: cur[0], y: cur[1], w: cur[2] - cur[0], h: cur[3] - cur[1] });
+    cur = undefined;
+  };
+  for (let i = start; i < end; i++) {
+    const x0 = page.boxes[4 * i]!, y0 = page.boxes[4 * i + 1]!, x1 = page.boxes[4 * i + 2]!, y1 = page.boxes[4 * i + 3]!;
+    if (x1 <= x0 && page.text[i] === ' ') continue; // a joining space has no ink
+    // A new line when this char starts left of the current box or does not overlap it vertically.
+    if (cur && (x0 < cur[0] - 0.002 || y0 > cur[3] || y1 < cur[1])) flush();
+    if (!cur) cur = [x0, y0, x1, y1];
+    else cur = [Math.min(cur[0], x0), Math.min(cur[1], y0), Math.max(cur[2], x1), Math.max(cur[3], y1)];
+  }
+  flush();
+  return lines;
+}
+
+/** One box around several. */
+export function unionBox(boxes: Box[]): Box | undefined {
+  if (!boxes.length) return undefined;
+  const x0 = Math.min(...boxes.map((b) => b.x));
+  const y0 = Math.min(...boxes.map((b) => b.y));
+  const x1 = Math.max(...boxes.map((b) => b.x + b.w));
+  const y1 = Math.max(...boxes.map((b) => b.y + b.h));
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
