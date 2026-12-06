@@ -26,17 +26,11 @@
  * docs/research/anchoring-and-schema.md.
  */
 import search from 'approx-string-match';
-import { findQuote } from './vendor/annoquest-anchor';
+import { candidates as findCandidates, findQuote, fold as foldSource } from './vendor/annoquest-anchor';
 import { boxesOf, unionBox, type Box, type PageText } from './pdf';
 import type { Quote, Target, TargetInput } from './schema';
 
 const CONTEXT = 32;
-const FOLD: Record<string, string> = {
-  '‘': "'", '’': "'", '‚': "'", 'ʼ': "'", '′': "'",
-  '“': '"', '”': '"', '„': '"', '″': '"',
-  '‐': '-', '‑': '-', '‒': '-', '–': '-', '—': '-', '−': '-',
-  'ﬁ': 'fi', 'ﬂ': 'fl', 'ﬀ': 'ff', 'ﬃ': 'ffi', 'ﬄ': 'ffl',
-};
 const isSpace = (c: string) => /\s/u.test(c);
 
 /** Folded text and, for each folded char, the index in the original it came from. */
@@ -45,32 +39,11 @@ export interface Folded {
   origin: number[];
 }
 
-/** Fold like annoquest's normalizeText (and expand ligatures), remembering where each char came from. */
-export function fold(s: string, { spaces = true }: { spaces?: boolean } = {}): Folded {
-  let text = '';
-  const origin: number[] = [];
-  let prevSpace = true;
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i]!;
-    if (isSpace(ch)) {
-      if (prevSpace || !spaces) continue;
-      text += ' ';
-      origin.push(i);
-      prevSpace = true;
-    } else {
-      const f = FOLD[ch] ?? ch;
-      for (const c of f) {
-        text += c;
-        origin.push(i);
-      }
-      prevSpace = false;
-    }
-  }
-  if (text.endsWith(' ')) {
-    text = text.slice(0, -1);
-    origin.pop();
-  }
-  return { text, origin };
+/** annoquest's `fold` (whitespace, typographic quotes and dashes, ligatures), minus a trailing space. */
+export function fold(s: string): Folded {
+  const f = foldSource(s);
+  if (!f.text.endsWith(' ')) return f;
+  return { text: f.text.slice(0, -1), origin: f.origin.slice(0, -1) };
 }
 
 export interface Candidate {
@@ -88,31 +61,14 @@ const allIndexes = (hay: string, needle: string): number[] => {
   return out;
 };
 
-/** Every place the quote could be on the page, best kind of match first. */
+/** Every place the quote could be on the page, best kind of match first (annoquest's `candidates`). */
 export function candidates(page: PageText, exact: string, { minQuality = 0.75 } = {}): Candidate[] {
-  const P = fold(page.text);
-  const q = fold(exact).text;
-  if (!q) return [];
-  const toOrig = (f: Folded, a: number, b: number) => ({ start: f.origin[a]!, end: f.origin[b - 1]! + 1 });
-  const exactHits = allIndexes(P.text, q);
-  if (exactHits.length) return exactHits.map((h) => ({ ...toOrig(P, h, h + q.length), how: 'exact', quality: 1 }));
-  const S = fold(page.text, { spaces: false });
-  const qs = fold(exact, { spaces: false }).text;
-  const spaceless = allIndexes(S.text, qs);
-  if (spaceless.length) return spaceless.map((h) => ({ ...toOrig(S, h, h + qs.length), how: 'spaceless', quality: 1 }));
-  const maxErrors = Math.min(64, Math.floor(q.length * (1 - minQuality)));
-  const found = search(P.text, q, maxErrors);
-  // approx-string-match reports overlapping matches; keep the best per start region.
-  const best = new Map<number, Candidate>();
-  for (const m of found) {
-    const quality = 1 - m.errors / q.length;
-    if (quality < minQuality || m.end <= m.start) continue;
-    const c: Candidate = { ...toOrig(P, m.start, m.end), how: 'fuzzy', quality };
-    const key = Math.round(m.end / Math.max(4, q.length / 2));
-    const prev = best.get(key);
-    if (!prev || prev.quality < c.quality) best.set(key, c);
-  }
-  return [...best.values()].sort((a, b) => b.quality - a.quality || a.start - b.start);
+  return findCandidates(page.text, exact, { spaceless: true, fuzzy: true, minQuality }).map(({ start, end, how, score }) => ({
+    start,
+    end,
+    how,
+    quality: score,
+  }));
 }
 
 /** Similarity of two strings, 0 to 1, by edit distance of `b` within `a`. */

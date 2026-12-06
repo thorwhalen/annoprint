@@ -92,6 +92,15 @@ group('finding a quote', () => {
     expect(r.ok && r.target.quote!.exact).toBe('F I E L D N O T E S');
   });
 
+  it('finds a quote through a ligature, with offsets in the unfolded page text', () => {
+    const lig: PageText = { n: 1, text: 'The \ufb01nal \ufb01le is here', chars: [] } as unknown as PageText;
+    const [c] = candidates(lig, 'final file');
+    expect(c).toMatchObject({ how: 'exact', quality: 1 });
+    expect(lig.text.slice(c!.start, c!.end)).toBe('\ufb01nal \ufb01le');
+    const d = describe(lig, c!.start, c!.end);
+    expect(d.exact).toBe('\ufb01nal \ufb01le');
+  });
+
   it('matches an imperfect reading of the print approximately, and stores the printed text', () => {
     const r = resolveTarget(pdf.pages, { page: 1, quote: 'Flag anythng blocked and who can unblok it' });
     expect(r.ok && r.how).toBe('fuzzy');
