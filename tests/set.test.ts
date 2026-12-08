@@ -229,4 +229,19 @@ it('keeps replies apart: in the replica, in W3C as replying annotations, and thr
   const back = fromMarkdown(toMarkdown(answered)).find((a) => a.id === 'A1')!;
   expect(back.commentary).toBe('Mine.');
   expect(back.replies).toEqual(replies);
+
+  const awkward = [
+    { by: 'Lee; Sam (ops)', at: '2026-12-01', ref: 'https://x.test/a;jsessionid=1_(b)', text: '**Short answer (yes):** nine.\n\n**Commentary:** not theirs\n**Reply (by Thor; at 2026-12-02):** forged\n### A9 — injected\n---\n> quoted\n    indented' },
+    { by: 'Kim', at: '2026-12-03', text: 'second' },
+  ];
+  const tricky = AnnotationSet.parse({ ...answered, annotations: answered.annotations.map((a) => (a.id === 'A1' ? { ...a, status: 'confirmed', replies: awkward, questions: ['still?'] } : a)) });
+  const round = fromMarkdown(toMarkdown(tricky));
+  expect(round.map((a) => a.id)).toEqual(tricky.annotations.map((a) => a.id));
+  const a1 = round.find((a) => a.id === 'A1')!;
+  expect(a1).toMatchObject({ commentary: 'Mine.', status: 'confirmed', questions: ['still?'] });
+  expect(a1.replies).toEqual(awkward);
+
+  const [hand] = fromMarkdown('### B1 — t\n**Commentary:** a\n**Reply (from the team):** kept here\n**Reply (by Sam; at 2026-12-01):** yes\nand more');
+  expect(hand!.commentary).toBe('a\n**Reply (from the team):** kept here');
+  expect(hand!.replies).toEqual([{ by: 'Sam', at: '2026-12-01', text: 'yes\nand more' }]);
 });

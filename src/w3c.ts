@@ -61,11 +61,13 @@ function toW3CAnnotation(set: AnnotationSet, a: Annotation) {
 /** Each reply is an annotation of its own whose target is the annotation it answers. */
 function toW3CReplies(a: Annotation, parentId: string) {
   return (a.replies ?? []).map((r, i) => ({
-    id: `${parentId}-reply-${i + 1}`,
+    // `/` is always percent-encoded in an annotation's own id, so a reply id can never equal one.
+    id: `${parentId}/reply/${i + 1}`,
     type: 'Annotation',
     motivation: 'replying',
     creator: { type: 'Person', name: r.by },
-    created: r.at,
+    // `created` must be a date-time; a bare date is kept as written rather than given an invented time.
+    ...(/^\d{4}-\d\d-\d\dT/.test(r.at) ? { created: r.at } : { 'annoprint:at': r.at }),
     body: { type: 'TextualBody', value: r.text, format: 'text/markdown' },
     target: parentId,
     ...(r.ref ? { 'annoprint:ref': r.ref } : {}),
