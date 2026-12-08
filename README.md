@@ -44,7 +44,7 @@ Every command prints JSON on stdout and exits non-zero on problems (2: some anch
 
 ## The replica
 
-One HTML file, about 2 MB plus the PDF, that works offline and from a sandboxed viewer (no network, no storage). The pages are rendered with pdf.js; marks are drawn in ink colours by category, with a numbered chip in the margin; the list sits beside the page on a wide screen and in a bottom sheet on a phone. `#A7` opens annotation A7; `#q=<base64url JSON>&p=N` shows a passage (`{"exact": …, "prefix": …, "suffix": …}`), which is how one replica links into another. A Layers sheet turns highlights, numbers, arrows and categories on and off, and downloads the annotations as JSON.
+One HTML file, about 2 MB plus the PDF, that works offline and from a sandboxed viewer (no network, no storage). The pages are rendered with pdf.js; marks are drawn in ink colours by category, with a numbered chip in the margin; the list sits beside the page on a wide screen and in a bottom sheet on a phone. `#A7` opens annotation A7; `#q=<base64url JSON>&p=N` shows a passage (`{"exact": …, "prefix": …, "suffix": …}`), which is how one replica links into another. A Layers sheet turns highlights, numbers, arrows and categories on and off, and downloads the annotations as JSON. Below the pages every note is also written out in full, as plain HTML, so printing the page (or saving it as PDF) keeps the notes.
 
 ## As a library
 
@@ -64,7 +64,8 @@ const html = await buildReplica(set, bytes);
 | Seam | Default | Replace with |
 |---|---|---|
 | `readPdf(bytes, { pdfjs })` | the bundled pdf.js legacy build | another pdf.js build or version |
-| `buildReplica(set, bytes, { template })` | `dist/replica-template.html` | your own page using the same `/*DATA*/` and `/*PDF*/` slots |
+| `buildReplica(set, bytes, { template })` | `dist/replica-template.html` | your own page using the same `/*DATA*/`, `/*PDF*/` and `<!--NOTES-->` slots |
+| `buildReplica(set, bytes, { notes })` (`--no-notes`) | `'static'`: every note written out below the pages, so a print or PDF keeps them | `'none'` |
 | `anchorSet(draft, pdf, { minQuality })` | 0.75 | stricter or looser approximate matching |
 | where a mark's box comes from | the agent's estimate from the photo (`box`) | photo-to-page registration (planned), through the same field |
 

@@ -19,4 +19,4 @@ export { candidates, describe, fold, resolveTarget, reanchor, uniqueWindow, type
 export { anchorSet, checkSet, pageInfo, sha256, textHash, type Problem, type Note } from './capture';
 export { toW3C } from './w3c';
 export { fromMarkdown, toMarkdown } from './markdown';
-export { fillReplica } from './replica';
+export { fillReplica, type ReplicaOptions } from './replica';

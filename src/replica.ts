@@ -6,6 +6,7 @@
  * No network, no storage: it works as a mail attachment, from a file, or served anywhere
  * (including under a `sandbox` Content-Security-Policy, as annals serves documents).
  */
+import { staticNotesHtml } from './note-html';
 import { AnnotationSet } from './schema';
 
 /** JSON safe inside a <script> element. */
@@ -18,16 +19,37 @@ function base64(bytes: Uint8Array): string {
   return btoa(bin);
 }
 
+export interface ReplicaOptions {
+  /**
+   * `'static'` (default): every note is also written out in full below the pages, as plain HTML,
+   * so a print or a PDF of the page keeps the notes. `'none'`: only the interactive views.
+   */
+  notes?: 'static' | 'none';
+}
+
 /**
  * Fill the replica template (dist/replica-template.html) with an anchored set and its PDF.
  * Pure: the Node entry's `buildReplica` finds the template for you.
  */
-export function fillReplica(template: string, set: unknown, pdf: Uint8Array): string {
+export function fillReplica(template: string, set: unknown, pdf: Uint8Array, { notes = 'static' }: ReplicaOptions = {}): string {
+  if (notes !== 'static' && notes !== 'none') throw new Error(`notes must be 'static' or 'none', not ${JSON.stringify(notes)}`);
   const parsed = AnnotationSet.parse(set);
-  return template
-    .replace('<title>Annotations</title>', () => `<title>${escapeHtml(parsed.title ?? parsed.source.title)} · annotations</title>`)
-    .replace('/*DATA*/', () => scriptJson(parsed))
-    .replace('/*PDF*/', () => base64(pdf));
+  // A template made before the slot existed still gets the notes, at the end of its body.
+  const end = template.lastIndexOf('</body>');
+  if (!template.includes('<!--NOTES-->') && end >= 0) template = `${template.slice(0, end)}<!--NOTES-->${template.slice(end)}`;
+  const slots: Record<string, () => string> = {
+    '<title>Annotations</title>': () => `<title>${escapeHtml(parsed.title ?? parsed.source.title)} · annotations</title>`,
+    '<!--NOTES-->': () => (notes === 'static' ? staticNotesHtml(parsed) : ''),
+    '/*DATA*/': () => scriptJson(parsed),
+    '/*PDF*/': () => base64(pdf),
+  };
+  // One pass, each slot once: text from the set can then never be mistaken for a later slot.
+  const filled = new Set<string>();
+  return template.replace(/<title>Annotations<\/title>|<!--NOTES-->|\/\*DATA\*\/|\/\*PDF\*\//g, (slot) => {
+    if (filled.has(slot)) return slot;
+    filled.add(slot);
+    return slots[slot]!();
+  });
 }
 
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
