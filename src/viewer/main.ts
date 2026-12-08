@@ -16,7 +16,7 @@ import { boxesOf, pageFromItems, type PageText, type Box } from '../pdf';
 import { fold, resolveTarget } from '../anchoring';
 import type { Annotation, AnnotationSet, Target } from '../schema';
 import { categoryLook, handwritingHtml, inReadingOrder, label, noteBodyHtml, quoteLine } from '../note-html';
-import { esc } from './md';
+import { esc } from '../md-html';
 
 // Run pdf.js's worker code on the main thread: one file, no worker URL to serve.
 (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = pdfWorker;
@@ -326,7 +326,8 @@ function leave() {
 }
 
 function route() {
-  const h = decodeURIComponent(location.hash.slice(1));
+  let h = decodeURIComponent(location.hash.slice(1));
+  if (h.startsWith('note-') && !byId.has(h)) h = h.slice('note-'.length); // a cross-reference in the written-out notes
   if (h.startsWith('q=')) return showPassage(h);
   selected = byId.has(h) ? h : undefined;
   mark();

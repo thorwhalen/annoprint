@@ -190,9 +190,15 @@ it('writes every note out below the pages, escaped, unless asked not to', async 
   expect(notes).toContain('Say <strong>why</strong>');
   expect(notes).toContain('Is nine a hard deadline?');
   expect(notes).toContain('href="https://example.org/d"');
-  expect(notes).toContain('href="#A2"');
   expect(notes).not.toMatch(/<img|<script|javascript:/);
   expect(JSON.parse(/<script>(\{.*?)<\/script>/s.exec(html)![1]!).id).toBe('weekly-plan');
+
+  expect(notes).toContain('href="#note-A2"');
+  const old = await buildReplica(set, pdfBytes, { template: '<body><script>/*DATA*/</script></body>' });
+  expect(old).toContain('class="notes"');
+  await expect(buildReplica(set, pdfBytes, { template, notes: 'off' as never })).rejects.toThrow(/'static' or 'none'/);
+  // The shipped template carries the slot (needs `npm run build`, as CI does before testing).
+  expect(await buildReplica(set, pdfBytes)).toMatch(/<\/main>\s*<section class="notes"/);
 
   const bare = await buildReplica(set, pdfBytes, { template, notes: 'none' });
   expect(bare).not.toContain('class="notes"');

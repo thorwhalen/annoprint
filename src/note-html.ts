@@ -6,7 +6,7 @@
  * printing. Pure string functions; everything from the set is escaped.
  */
 import type { Annotation, AnnotationSet, Target } from './schema';
-import { esc, renderMarkdown } from './viewer/md';
+import { esc, renderMarkdown } from './md-html';
 
 const INK = '#1f47b8';
 // Okabe-Ito-like hues, darkened so white text on a chip passes 4.5:1, none near the rust that marks
@@ -15,7 +15,7 @@ const PALETTE = ['#0b62a8', '#6a4c9c', '#00785a', '#a3478a', '#856100', '#2b6c99
 const STYLES = ['solid', 'dashed', 'dotted', 'double', 'solid', 'dashed'];
 
 /** A set's own colour is used only when it is plainly a colour: it ends up inside a style attribute. */
-const SAFE_COLOR = /^(#[0-9a-f]{3,8}|[a-z]+|(rgb|rgba|hsl|hsla|oklch|oklab|lab|lch)\([0-9a-z.,%/ +-]*\))$/i;
+const SAFE_COLOR = /^(#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?!(?:inherit|initial|unset|revert|none)$)[a-z]+|(rgb|rgba|hsl|hsla|oklch|oklab|lab|lch)\([0-9a-z.,%/ +-]*\))$/i;
 
 /** Colour, underline style and label of every category, and of an annotation. */
 export function categoryLook(set: Pick<AnnotationSet, 'categories'>) {
@@ -47,9 +47,9 @@ export function handwritingHtml(a: Annotation, { icon = '' }: { icon?: string } 
 
 /** A link to a related passage: the URL with a Text Fragment (where browsers support one). */
 export function relatedHref(url: string, sel?: { exact: string }) {
-  // Only schemes that open a document: `javascript:` and `data:` from a set must never become links.
+  // A URL from a set must never run script; any other scheme (zotero:, doi:, …) stays a link.
   const scheme = /^\s*([a-z][a-z0-9+.-]*):/i.exec(url.replace(/[\u0000-\u001f]/g, ''))?.[1]?.toLowerCase();
-  if (scheme && !['http', 'https', 'mailto', 'file', 'annals'].includes(scheme)) return undefined;
+  if (scheme && ['javascript', 'vbscript', 'data'].includes(scheme)) return undefined;
   if (!sel || url.includes('#')) return url;
   const enc = (s: string) => encodeURIComponent(s).replace(/-/g, '%2D');
   const words = sel.exact.split(/\s+/);
@@ -62,14 +62,17 @@ export function relatedHref(url: string, sel?: { exact: string }) {
  * passages and cross-references. `known` says which `see` ids exist; `linkLabel` renders a
  * related link's text (already escaped by the default).
  */
-export function noteBodyHtml(a: Annotation, { known, linkLabel = esc }: { known: (id: string) => boolean; linkLabel?: (label: string) => string }) {
+export function noteBodyHtml(
+  a: Annotation,
+  { known, linkLabel = esc, seeHref = (id) => `#${encodeURIComponent(id)}` }: { known: (id: string) => boolean; linkLabel?: (label: string) => string; seeHref?: (id: string) => string },
+) {
   const related = (a.related ?? [])
     .map((r) => {
       const href = r.url ? relatedHref(r.url, r.selector) : undefined;
       return `<li>${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${linkLabel(r.label)}</a>` : esc(r.label)}${r.note ? `<span class="muted"> · ${esc(r.note)}</span>` : ''}</li>`;
     })
     .join('');
-  const see = (a.see ?? []).filter(known).map((s) => `<a href="#${encodeURIComponent(s)}">${esc(s)}</a>`).join(', ');
+  const see = (a.see ?? []).filter(known).map((s) => `<a href="${seeHref(s)}">${esc(s)}</a>`).join(', ');
   return [
     a.commentary ? `<div class="commentary">${renderMarkdown(a.commentary)}</div>` : '',
     a.agentNote ? `<section class="agent-note" aria-label="Agent's note"><h3>Agent's note</h3><div class="commentary">${renderMarkdown(a.agentNote)}</div></section>` : '',
@@ -91,7 +94,7 @@ export function staticNotesHtml(set: AnnotationSet): string {
       return `<article class="note" id="note-${esc(a.id)}" style="--c:${look.colorOf(a)}">
 <h3 class="note-title"><a class="chip" href="#${encodeURIComponent(a.id)}">${esc(a.id)}</a>${title}${a.status === 'to-confirm' ? ' <span class="badge">to confirm</span>' : ''}</h3>
 <p class="where">${a.targets.map((t) => quoteLine(t)).join('<br>')}${cat ? ` · <span class="cat" style="--c:${cat.color};--s:${cat.style}">${esc(cat.label)}</span>` : ''}</p>
-${handwritingHtml(a)}${noteBodyHtml(a, { known: (id) => ids.has(id) })}
+${handwritingHtml(a)}${noteBodyHtml(a, { known: (id) => ids.has(id), seeHref: (id) => `#note-${encodeURIComponent(id)}` })}
 </article>`;
     })
     .join('\n');

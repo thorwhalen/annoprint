@@ -32,7 +32,11 @@ export interface ReplicaOptions {
  * Pure: the Node entry's `buildReplica` finds the template for you.
  */
 export function fillReplica(template: string, set: unknown, pdf: Uint8Array, { notes = 'static' }: ReplicaOptions = {}): string {
+  if (notes !== 'static' && notes !== 'none') throw new Error(`notes must be 'static' or 'none', not ${JSON.stringify(notes)}`);
   const parsed = AnnotationSet.parse(set);
+  // A template made before the slot existed still gets the notes, at the end of its body.
+  const end = template.lastIndexOf('</body>');
+  if (!template.includes('<!--NOTES-->') && end >= 0) template = `${template.slice(0, end)}<!--NOTES-->${template.slice(end)}`;
   const slots: Record<string, () => string> = {
     '<title>Annotations</title>': () => `<title>${escapeHtml(parsed.title ?? parsed.source.title)} · annotations</title>`,
     '<!--NOTES-->': () => (notes === 'static' ? staticNotesHtml(parsed) : ''),
