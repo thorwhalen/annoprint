@@ -168,6 +168,9 @@ fieldset input { width: 20px; height: 20px; accent-color: var(--brand); }
   .layout, .pages { display: block; padding: 0; }
   /* Each page fits one sheet, under the title on the first: never wider than the sheet, never taller. */
   .page { max-width: min(100%, calc(88vh * var(--ratio, 0.7))); margin: 8px auto 0; break-inside: avoid; box-shadow: 0 0 0 1px var(--border); }
+  /* Chips were spaced for the page as shown: size them in the same proportion, or a shrunk page overlaps them. */
+  .page { container-type: inline-size; }
+  .page .num { min-width: calc(30 * var(--px, 1px)); height: calc(24 * var(--px, 1px)); padding: 0 calc(6 * var(--px, 1px)); border-radius: calc(12 * var(--px, 1px)); font-size: calc(13 * var(--px, 1px)); line-height: calc(24 * var(--px, 1px)); }
   .notes { break-before: page; max-width: none; padding: 0; border-top: 0; }
   .note { break-inside: avoid-page; }
 }

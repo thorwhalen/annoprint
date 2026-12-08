@@ -95,6 +95,8 @@ export function checkSet(input: unknown, pdf?: PdfText): { ok: boolean; problems
   for (const a of set.annotations) {
     if (ids.has(a.id)) problems.push({ annotation: a.id, target: -1, reason: 'duplicate-id', message: `id ${a.id} is used twice` });
     ids.add(a.id);
+    // The replica reads `#q=...` as a link to a passage, so such a note could never be opened.
+    if (a.id.startsWith('q=')) problems.push({ annotation: a.id, target: -1, reason: 'bad-id', message: `id ${a.id} starts with "q=", which a replica reads as a passage link` });
     if (!a.title) warnings.push({ annotation: a.id, target: -1, reason: 'no-title', message: 'no title: the replica will show the handwriting instead' });
     for (const s of a.see ?? []) if (!set.annotations.some((b) => b.id === s)) warnings.push({ annotation: a.id, target: -1, reason: 'bad-see', message: `see: ${s} is not in this set` });
     if (a.category && !set.categories?.some((c) => c.id === a.category)) warnings.push({ annotation: a.id, target: -1, reason: 'bad-category', message: `category ${a.category} is not in categories` });
