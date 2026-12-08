@@ -246,6 +246,21 @@ it('keeps replies apart: in the replica, in W3C as replying annotations, and thr
   expect(hand!.replies).toEqual([{ by: 'Sam', at: '2026-12-01', text: 'yes\nand more' }]);
 });
 
+it('keeps backslashes in a reply header (review of #9)', () => {
+  const replies = [{ by: 'Sam\\', at: '2026-12-01', ref: 'C:\\msgs\\1', text: 'answer' }, { by: 'DOMAIN\\sam', at: '2026-12-02', text: 'two' }];
+  const { set: base } = anchorSet(draft, pdf);
+  const set = AnnotationSet.parse({ ...base, annotations: base.annotations.map((a) => (a.id === 'A1' ? { ...a, commentary: 'Mine.', replies } : a)) });
+  const a1 = fromMarkdown(toMarkdown(set)).find((a) => a.id === 'A1')!;
+  expect(a1.commentary).toBe('Mine.');
+  expect(a1.replies).toEqual(replies);
+});
+
+it('reports an id the static notes link would open in place of another (review of #10)', () => {
+  const box = { page: 1, box: { x: 0.1, y: 0.1, w: 0.1, h: 0.1 } };
+  const set = { version: 1, id: 's', source: { title: 't' }, annotations: [{ id: '1', targets: [box] }, { id: 'note-1', targets: [box] }] };
+  expect(checkSet(set).problems).toMatchObject([{ annotation: 'note-1', reason: 'bad-id' }]);
+});
+
 it('reports an id a replica could never open', () => {
   const set = { version: 1, id: 's', source: { title: 't' }, annotations: [{ id: 'q=1', targets: [{ page: 1, box: { x: 0.1, y: 0.1, w: 0.1, h: 0.1 } }] }] };
   expect(checkSet(set).problems).toMatchObject([{ reason: 'bad-id' }]);
