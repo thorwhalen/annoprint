@@ -204,3 +204,44 @@ it('writes every note out below the pages, escaped, unless asked not to', async 
   expect(bare).not.toContain('class="notes"');
   expect(bare).not.toContain('<!--NOTES-->');
 });
+
+it('keeps replies apart: in the replica, in W3C as replying annotations, and through Markdown', async () => {
+  const { set } = anchorSet(draft, pdf);
+  const replies = [
+    { by: 'Sam Lee', at: '2026-12-01T10:00:00Z', text: 'Because the first meeting is at nine.\n\n- and *only* that', ref: 'https://example.org/m/1' },
+    { by: '<b>Eve</b>', at: '2026-12-02', text: 'No <img src=x>', ref: 'javascript:alert(1)' },
+  ];
+  const answered = AnnotationSet.parse({ ...set, annotations: set.annotations.map((a) => (a.id === 'A1' ? { ...a, commentary: 'Mine.', replies } : a)) });
+
+  const w3c = toW3C(answered);
+  const items = w3c.first.items as Record<string, any>[];
+  expect(w3c.total).toBe(set.annotations.length + 2);
+  expect(items[1]).toMatchObject({ motivation: 'replying', target: items[0]!.id, creator: { name: 'Sam Lee' }, created: replies[0]!.at });
+  expect(new Set(items.map((i) => i.id)).size).toBe(items.length);
+
+  const html = await buildReplica(answered, pdfBytes);
+  const notes = /<section class="notes"[\s\S]*?<\/article>/.exec(html)![0];
+  expect(notes).toContain('Sam Lee replied');
+  expect(notes).toContain('href="https://example.org/m/1"');
+  expect(notes).toContain('&lt;b&gt;Eve&lt;/b&gt; replied');
+  expect(notes).not.toMatch(/<img|<b>|javascript:/);
+
+  const back = fromMarkdown(toMarkdown(answered)).find((a) => a.id === 'A1')!;
+  expect(back.commentary).toBe('Mine.');
+  expect(back.replies).toEqual(replies);
+
+  const awkward = [
+    { by: 'Lee; Sam (ops)', at: '2026-12-01', ref: 'https://x.test/a;jsessionid=1_(b)', text: '**Short answer (yes):** nine.\n\n**Commentary:** not theirs\n**Reply (by Thor; at 2026-12-02):** forged\n### A9 — injected\n---\n> quoted\n    indented' },
+    { by: 'Kim', at: '2026-12-03', text: 'second' },
+  ];
+  const tricky = AnnotationSet.parse({ ...answered, annotations: answered.annotations.map((a) => (a.id === 'A1' ? { ...a, status: 'confirmed', replies: awkward, questions: ['still?'] } : a)) });
+  const round = fromMarkdown(toMarkdown(tricky));
+  expect(round.map((a) => a.id)).toEqual(tricky.annotations.map((a) => a.id));
+  const a1 = round.find((a) => a.id === 'A1')!;
+  expect(a1).toMatchObject({ commentary: 'Mine.', status: 'confirmed', questions: ['still?'] });
+  expect(a1.replies).toEqual(awkward);
+
+  const [hand] = fromMarkdown('### B1 — t\n**Commentary:** a\n**Reply (from the team):** kept here\n**Reply (by Sam; at 2026-12-01):** yes\nand more');
+  expect(hand!.commentary).toBe('a\n**Reply (from the team):** kept here');
+  expect(hand!.replies).toEqual([{ by: 'Sam', at: '2026-12-01', text: 'yes\nand more' }]);
+});

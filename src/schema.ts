@@ -82,6 +82,15 @@ export const Related = z
   })
   .describe('A passage in another document this annotation relates to.');
 
+export const Reply = z
+  .looseObject({
+    by: z.string().min(1).describe('Who answered.'),
+    at: z.string().min(1).describe('When: an ISO 8601 date or date-time.'),
+    text: z.string().min(1).describe('Markdown: the answer, in the words of whoever gave it.'),
+    ref: z.string().optional().describe('Where the answer was given: a URL or an id (a message, a comment).'),
+  })
+  .describe('An answer to an annotation by someone else, kept apart from the annotator\'s commentary and the agent\'s note (W3C motivation `replying`).');
+
 export const Annotation = z.looseObject({
   id: z.string().min(1).describe('Stable and human-readable, e.g. A7.'),
   order: z.number().optional().describe('Position in reading order on the paper: top to bottom, left to right.'),
@@ -93,6 +102,7 @@ export const Annotation = z.looseObject({
   agentNote: z.string().optional().describe('Markdown written by an agent (findings, cross-references), kept apart from the person\'s commentary so it is never read as their words.'),
   status: z.enum(['draft', 'to-confirm', 'confirmed']).default('draft').describe('draft: read, not yet discussed; to-confirm: holds an interpretation the person has not confirmed; confirmed.'),
   category: z.string().optional().describe('An id from the set\'s `categories` (drives highlight colour).'),
+  replies: z.array(Reply).optional().describe('Answers from others, oldest first.'),
   questions: z.array(z.string()).optional(),
   related: z.array(Related).optional(),
   see: z.array(z.string()).optional().describe('Ids of other annotations in this set.'),
@@ -164,4 +174,5 @@ export type TargetInput = z.infer<typeof TargetInput>;
 export type AnnotationInput = z.infer<typeof AnnotationInput>;
 export type AnnotationSetInput = z.infer<typeof AnnotationSetInput>;
 export type Related = z.infer<typeof Related>;
+export type Reply = z.infer<typeof Reply>;
 export type Category = z.infer<typeof Category>;

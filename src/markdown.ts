@@ -8,6 +8,8 @@
  *     **Anchor:** Steps list, "**Pick three goals**; say why each matters".
  *     **OCR:** "why 3?"
  *     **Commentary:** Free text, several lines and bullets allowed.
+ *     **Reply (by Sam; at 2026-12-01):**
+ *     > An answer from someone else, quoted so nothing in it is read as part of the annotation.
  *
  * Reading: the heading gives the id and the title; in the Anchor line, each bold span is a
  * quote of printed text (a target); inside a quoted passage the rest of the passage is that quote's
@@ -20,6 +22,20 @@ import type { AnnotationInput, AnnotationSet, TargetInput } from './schema';
 
 const HEADING = /^#{2,4}\s+([A-Za-z]*\d+[A-Za-z0-9.-]*)\s*[—–:-]\s*(.*)$/;
 const FIELD = /^\*\*(Anchor|OCR|Commentary|Title|Mark|Page|Category|Questions?)\s*:\*\*\s*(.*)$/i;
+
+// The header's values escape `\`, `;` and `)`, so a name or a URL can hold them.
+const REPLY = /^\*\*Reply\s*\(((?:\\.|[^\\)])*)\)\s*:\*\*\s*(.*)$/i;
+const escapeValue = (s: string) => s.replace(/[\;)]/g, '\\$&').replace(/\s*\n\s*/g, ' ');
+
+/** `by`, `at` and `ref` from a reply header, or undefined when it does not say who and when. */
+function replyHeader(s: string): { by: string; at: string; ref?: string } | undefined {
+  const out: Record<string, string> = {};
+  for (const part of s.match(/(?:\\.|[^\;])+/g) ?? []) {
+    const m = /^\s*(by|at|ref)\s+(.*?)\s*$/i.exec(part);
+    if (m) out[m[1]!.toLowerCase()] = m[2]!.replace(/\\(.)/g, '$1');
+  }
+  return out.by && out.at ? (out as { by: string; at: string }) : undefined;
+}
 
 const unquote = (s: string) => s.trim().replace(/^["“”']+|["“”'.,;]+$/g, '').trim();
 
@@ -77,7 +93,7 @@ function anchorTargets(anchor: string, page: number, fallback: string): TargetIn
 /** Parse Markdown sections into draft annotations (to be anchored with `anchorSet`). */
 export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): AnnotationInput[] {
   const out: AnnotationInput[] = [];
-  let cur: { id: string; title: string; fields: Record<string, string[]>; field: string } | undefined;
+  let cur: { id: string; title: string; fields: Record<string, string[]>; field: string; replies: { head: { by: string; at: string; ref?: string }; lines: string[]; quoted: boolean }[]; reply?: number } | undefined;
   const flush = () => {
     if (!cur) return;
     const f = cur.fields;
@@ -95,6 +111,7 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
     const questions = (f.questions ?? f.question ?? []).join('\n').split('\n').map((s) => s.replace(/^[-*]\s*/, '').trim()).filter(Boolean);
     const mark = (f.mark ?? [])[0]?.trim();
     const category = (f.category ?? [])[0]?.trim();
+    const replies = cur.replies.map(({ head, lines }) => ({ ...head, text: lines.join('\n').replace(/^\n+|\s+$/g, '') })).filter((r) => r.text);
     out.push({
       id: cur.id,
       title: cur.title,
@@ -102,6 +119,7 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
       ...(raw ? { ocr: { raw, text: read || raw } } : {}),
       ...(commentary ? { commentary } : {}),
       ...(questions.length ? { questions } : {}),
+      ...(replies.length ? { replies } : {}),
       ...(category ? { category } : {}),
       mark: (mark as AnnotationInput['mark']) ?? markFromWords(anchor),
       status: /to confirm/i.test(commentary) ? 'to-confirm' : 'confirmed',
@@ -112,19 +130,35 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
     const h = HEADING.exec(line);
     if (h) {
       flush();
-      cur = { id: h[1]!, title: h[2]!.trim(), fields: {}, field: '_rest' };
+      cur = { id: h[1]!, title: h[2]!.trim(), fields: {}, field: '_rest', replies: [] };
       continue;
     }
     if (!cur) continue;
+    // A reply written with `> ` lines takes only those; one written on its header line runs to the next field.
+    const open = cur.reply === undefined ? undefined : cur.replies[cur.reply]!;
+    if (open?.quoted && /^>/.test(line)) {
+      open.lines.push(line.replace(/^> ?/, ''));
+      continue;
+    }
     if (/^\s*(---+|\*\*\*+)\s*$/.test(line) || /^#{1,4}\s/.test(line)) {
       flush();
       continue;
     }
+    const reply = REPLY.exec(line);
+    const head = reply ? replyHeader(reply[1]!) : undefined;
     const m = FIELD.exec(line);
-    if (m) {
+    if (head) {
+      const inline = reply![2]!;
+      cur.reply = cur.replies.push({ head, lines: inline ? [inline] : [], quoted: !inline }) - 1;
+      cur.field = '_rest';
+    } else if (m) {
+      cur.reply = undefined;
       cur.field = m[1]!.toLowerCase();
       (cur.fields[cur.field] ??= []).push(m[2]!);
+    } else if (open && !open.quoted) {
+      open.lines.push(line);
     } else if (line.trim() || cur.fields[cur.field]) {
+      cur.reply = undefined;
       (cur.fields[cur.field] ??= []).push(line);
     }
   }
@@ -150,6 +184,10 @@ export function toMarkdown(set: AnnotationSet): string {
       if (a.ocr) lines.push(`**OCR:** "${a.ocr.text ?? a.ocr.raw}"${a.ocr.text && a.ocr.text !== a.ocr.raw ? ` (first read as "${a.ocr.raw}")` : ''}`);
       if (a.mark !== 'other') lines.push(`**Mark:** ${a.mark}`);
       if (a.commentary) lines.push(`**Commentary:** ${a.commentary}`);
+      for (const r of a.replies ?? []) {
+        const head = `by ${escapeValue(r.by)}; at ${escapeValue(r.at)}${r.ref ? `; ref ${escapeValue(r.ref)}` : ''}`;
+        lines.push(`**Reply (${head}):**`, ...r.text.split(/\r?\n/).map((l) => (l ? `> ${l}` : '>')));
+      }
       if (a.questions?.length) lines.push('**Questions:**', ...a.questions.map((q) => `- ${q}`));
       return lines.join('\n');
     });
