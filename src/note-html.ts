@@ -58,7 +58,7 @@ export function relatedHref(url: string, sel?: { exact: string }) {
 }
 
 /**
- * Everything written about an annotation: commentary, the agent's note, questions, related
+ * Everything written about an annotation: commentary, replies, the agent's note, questions, related
  * passages and cross-references. `known` says which `see` ids exist; `linkLabel` renders a
  * related link's text (already escaped by the default).
  */
@@ -75,6 +75,11 @@ export function noteBodyHtml(
   const see = (a.see ?? []).filter(known).map((s) => `<a href="${seeHref(s)}">${esc(s)}</a>`).join(', ');
   return [
     a.commentary ? `<div class="commentary">${renderMarkdown(a.commentary)}</div>` : '',
+    ...(a.replies ?? []).map((r) => {
+      const href = r.ref && /^https?:/i.test(r.ref) ? r.ref : undefined;
+      const when = `<time datetime="${esc(r.at)}">${esc(r.at.slice(0, 10))}</time>`;
+      return `<section class="reply" aria-label="Reply from ${esc(r.by)}"><h3>${esc(r.by)} replied · ${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${when}</a>` : when}</h3><div class="commentary">${renderMarkdown(r.text)}</div></section>`;
+    }),
     a.agentNote ? `<section class="agent-note" aria-label="Agent's note"><h3>Agent's note</h3><div class="commentary">${renderMarkdown(a.agentNote)}</div></section>` : '',
     a.questions?.length ? `<h3>Questions</h3><ul class="questions">${a.questions.map((q) => `<li>${esc(q)}</li>`).join('')}</ul>` : '',
     related ? `<h3>Possibly related</h3><ul class="related">${related}</ul>` : '',

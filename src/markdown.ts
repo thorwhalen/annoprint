@@ -8,6 +8,7 @@
  *     **Anchor:** Steps list, "**Pick three goals**; say why each matters".
  *     **OCR:** "why 3?"
  *     **Commentary:** Free text, several lines and bullets allowed.
+ *     **Reply (by Sam; at 2026-12-01):** An answer from someone else, one such field per reply.
  *
  * Reading: the heading gives the id and the title; in the Anchor line, each bold span is a
  * quote of printed text (a target); inside a quoted passage the rest of the passage is that quote's
@@ -20,6 +21,10 @@ import type { AnnotationInput, AnnotationSet, TargetInput } from './schema';
 
 const HEADING = /^#{2,4}\s+([A-Za-z]*\d+[A-Za-z0-9.-]*)\s*[—–:-]\s*(.*)$/;
 const FIELD = /^\*\*(Anchor|OCR|Commentary|Title|Mark|Page|Category|Questions?)\s*:\*\*\s*(.*)$/i;
+
+const REPLY = /^\*\*Reply\s*\((.*)\)\s*:\*\*\s*(.*)$/i;
+
+const replyHeader = (s: string) => Object.fromEntries([...s.matchAll(/(?:^|;)\s*(by|at|ref)\s+([^;]*)/gi)].map((m) => [m[1]!.toLowerCase(), m[2]!.trim()]));
 
 const unquote = (s: string) => s.trim().replace(/^["“”']+|["“”'.,;]+$/g, '').trim();
 
@@ -77,7 +82,7 @@ function anchorTargets(anchor: string, page: number, fallback: string): TargetIn
 /** Parse Markdown sections into draft annotations (to be anchored with `anchorSet`). */
 export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): AnnotationInput[] {
   const out: AnnotationInput[] = [];
-  let cur: { id: string; title: string; fields: Record<string, string[]>; field: string } | undefined;
+  let cur: { id: string; title: string; fields: Record<string, string[]>; field: string; replies: Record<string, string>[] } | undefined;
   const flush = () => {
     if (!cur) return;
     const f = cur.fields;
@@ -95,6 +100,7 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
     const questions = (f.questions ?? f.question ?? []).join('\n').split('\n').map((s) => s.replace(/^[-*]\s*/, '').trim()).filter(Boolean);
     const mark = (f.mark ?? [])[0]?.trim();
     const category = (f.category ?? [])[0]?.trim();
+    const replies = cur.replies.map(({ key, ...head }) => ({ by: 'unknown', at: 'unknown', ...head, text: (f[key!] ?? []).join('\n').trim() })).filter((r) => r.text);
     out.push({
       id: cur.id,
       title: cur.title,
@@ -102,6 +108,7 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
       ...(raw ? { ocr: { raw, text: read || raw } } : {}),
       ...(commentary ? { commentary } : {}),
       ...(questions.length ? { questions } : {}),
+      ...(replies.length ? { replies } : {}),
       ...(category ? { category } : {}),
       mark: (mark as AnnotationInput['mark']) ?? markFromWords(anchor),
       status: /to confirm/i.test(commentary) ? 'to-confirm' : 'confirmed',
@@ -112,7 +119,7 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
     const h = HEADING.exec(line);
     if (h) {
       flush();
-      cur = { id: h[1]!, title: h[2]!.trim(), fields: {}, field: '_rest' };
+      cur = { id: h[1]!, title: h[2]!.trim(), fields: {}, field: '_rest', replies: [] };
       continue;
     }
     if (!cur) continue;
@@ -120,8 +127,13 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
       flush();
       continue;
     }
+    const reply = REPLY.exec(line);
     const m = FIELD.exec(line);
-    if (m) {
+    if (reply) {
+      cur.field = `reply:${cur.replies.length}`;
+      cur.replies.push({ ...replyHeader(reply[1]!), key: cur.field });
+      cur.fields[cur.field] = [reply[2]!];
+    } else if (m) {
       cur.field = m[1]!.toLowerCase();
       (cur.fields[cur.field] ??= []).push(m[2]!);
     } else if (line.trim() || cur.fields[cur.field]) {
@@ -150,6 +162,7 @@ export function toMarkdown(set: AnnotationSet): string {
       if (a.ocr) lines.push(`**OCR:** "${a.ocr.text ?? a.ocr.raw}"${a.ocr.text && a.ocr.text !== a.ocr.raw ? ` (first read as "${a.ocr.raw}")` : ''}`);
       if (a.mark !== 'other') lines.push(`**Mark:** ${a.mark}`);
       if (a.commentary) lines.push(`**Commentary:** ${a.commentary}`);
+      for (const r of a.replies ?? []) lines.push(`**Reply (by ${r.by}; at ${r.at}${r.ref ? `; ref ${r.ref}` : ''}):** ${r.text}`);
       if (a.questions?.length) lines.push('**Questions:**', ...a.questions.map((q) => `- ${q}`));
       return lines.join('\n');
     });

@@ -204,3 +204,29 @@ it('writes every note out below the pages, escaped, unless asked not to', async 
   expect(bare).not.toContain('class="notes"');
   expect(bare).not.toContain('<!--NOTES-->');
 });
+
+it('keeps replies apart: in the replica, in W3C as replying annotations, and through Markdown', async () => {
+  const { set } = anchorSet(draft, pdf);
+  const replies = [
+    { by: 'Sam Lee', at: '2026-12-01T10:00:00Z', text: 'Because the first meeting is at nine.\n\n- and *only* that', ref: 'https://example.org/m/1' },
+    { by: '<b>Eve</b>', at: '2026-12-02', text: 'No <img src=x>', ref: 'javascript:alert(1)' },
+  ];
+  const answered = AnnotationSet.parse({ ...set, annotations: set.annotations.map((a) => (a.id === 'A1' ? { ...a, commentary: 'Mine.', replies } : a)) });
+
+  const w3c = toW3C(answered);
+  const items = w3c.first.items as Record<string, any>[];
+  expect(w3c.total).toBe(set.annotations.length + 2);
+  expect(items[1]).toMatchObject({ motivation: 'replying', target: items[0]!.id, creator: { name: 'Sam Lee' }, created: replies[0]!.at });
+  expect(new Set(items.map((i) => i.id)).size).toBe(items.length);
+
+  const html = await buildReplica(answered, pdfBytes);
+  const notes = /<section class="notes"[\s\S]*?<\/article>/.exec(html)![0];
+  expect(notes).toContain('Sam Lee replied');
+  expect(notes).toContain('href="https://example.org/m/1"');
+  expect(notes).toContain('&lt;b&gt;Eve&lt;/b&gt; replied');
+  expect(notes).not.toMatch(/<img|<b>|javascript:/);
+
+  const back = fromMarkdown(toMarkdown(answered)).find((a) => a.id === 'A1')!;
+  expect(back.commentary).toBe('Mine.');
+  expect(back.replies).toEqual(replies);
+});

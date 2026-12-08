@@ -113,6 +113,7 @@ h1 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; whit
 .commentary { max-width: 68ch; }
 .agent-note { margin: 12px 0; padding: 4px 12px; border-left: 2px dashed var(--border); color: var(--muted-foreground); }
 .agent-note .commentary { font-size: 15px; }
+.reply { margin: 12px 0; padding: 4px 12px; border-left: 2px solid var(--brand); }
 .commentary p { margin: 8px 0; }
 .commentary ul, .questions, .related { margin: 6px 0; padding-left: 20px; }
 .commentary li, .questions li, .related li { margin: 4px 0; }

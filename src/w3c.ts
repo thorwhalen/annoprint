@@ -9,7 +9,8 @@
  * text, or by a Media Fragments `xywh=percent:` region when the mark is on no text. Bodies are
  * TextualBody items with a `purpose`: the title describes, the commentary comments, each
  * question questions, the category tags, the raw reading is kept as a transcription. Fields
- * the model has no term for are kept under `annoprint:` keys so nothing is lost.
+ * the model has no term for are kept under `annoprint:` keys so nothing is lost. Replies follow
+ * the annotation they answer, as annotations with motivation `replying`.
  */
 import type { Annotation, AnnotationSet, Target } from './schema';
 
@@ -57,19 +58,37 @@ function toW3CAnnotation(set: AnnotationSet, a: Annotation) {
   };
 }
 
+/** Each reply is an annotation of its own whose target is the annotation it answers. */
+function toW3CReplies(a: Annotation, parentId: string) {
+  return (a.replies ?? []).map((r, i) => ({
+    id: `${parentId}-reply-${i + 1}`,
+    type: 'Annotation',
+    motivation: 'replying',
+    creator: { type: 'Person', name: r.by },
+    created: r.at,
+    body: { type: 'TextualBody', value: r.text, format: 'text/markdown' },
+    target: parentId,
+    ...(r.ref ? { 'annoprint:ref': r.ref } : {}),
+  }));
+}
+
 /** The set as a W3C AnnotationCollection. */
 export function toW3C(set: AnnotationSet) {
   const sourceId = set.source.uri ?? `urn:annoprint:${set.id}`;
+  const items = set.annotations.flatMap((a) => {
+    const item = toW3CAnnotation(set, a);
+    return [item, ...toW3CReplies(a, item.id)];
+  });
   return {
     '@context': ['http://www.w3.org/ns/anno.jsonld', { annoprint: 'https://github.com/thorwhalen/annoprint#' }],
     id: `urn:annoprint:${set.id}`,
     type: 'AnnotationCollection',
     label: set.title ?? `Annotations on ${set.source.title}`,
-    total: set.annotations.length,
+    total: items.length,
     first: {
       type: 'AnnotationPage',
       partOf: `urn:annoprint:${set.id}`,
-      items: set.annotations.map((a) => toW3CAnnotation(set, a)),
+      items,
     },
     'annoprint:source': { ...set.source, id: sourceId },
   };
