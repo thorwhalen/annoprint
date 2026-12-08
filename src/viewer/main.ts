@@ -198,6 +198,8 @@ function placeChips(chips: Chip[]) {
       const markY = (c.box.y + Math.min(c.box.h, 0.02) / 2) * H;
       const y = Math.max(markY, floor + step);
       floor = y;
+      // One screen pixel as a share of the page's width, so print can shrink chips with the page.
+      c.page.style.setProperty('--px', `${100 / W}cqw`);
       const n = document.createElement('button');
       n.className = 'num';
       n.dataset.id = c.a.id;

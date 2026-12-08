@@ -245,3 +245,8 @@ it('keeps replies apart: in the replica, in W3C as replying annotations, and thr
   expect(hand!.commentary).toBe('a\n**Reply (from the team):** kept here');
   expect(hand!.replies).toEqual([{ by: 'Sam', at: '2026-12-01', text: 'yes\nand more' }]);
 });
+
+it('reports an id a replica could never open', () => {
+  const set = { version: 1, id: 's', source: { title: 't' }, annotations: [{ id: 'q=1', targets: [{ page: 1, box: { x: 0.1, y: 0.1, w: 0.1, h: 0.1 } }] }] };
+  expect(checkSet(set).problems).toMatchObject([{ reason: 'bad-id' }]);
+});
