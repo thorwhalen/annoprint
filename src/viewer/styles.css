@@ -150,3 +150,23 @@ fieldset input { width: 20px; height: 20px; accent-color: var(--brand); }
   .textbtn:hover { background: var(--muted); }
 }
 .row:active, .textbtn:active, .num:active { filter: brightness(0.94); }
+
+/* ---- every note in full, below the pages (needs no script; this is what prints) ---- */
+.notes { max-width: 900px; margin: 0 auto; padding: 24px 16px 96px; border-top: 1px solid var(--border); }
+.notes h2 { margin: 0 0 8px; font-size: 20px; }
+.note { padding: 12px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.note-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin: 0 0 6px; font-size: 17px; }
+.note-title .chip { text-decoration: none; }
+.note h3:not(.note-title) { margin: 12px 0 4px; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted-foreground); font-weight: 600; }
+
+@media print {
+  :root, .dark { --background: #fff; --foreground: #000; --card: #fff; --muted: #eee; --muted-foreground: #444; --border: #bbb; --ink: #1f47b8; --brand: #a83e1b; color-scheme: light; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .bar { position: static; backdrop-filter: none; }
+  .bar button, .pane, .sheet { display: none !important; }
+  .layout, .pages { display: block; padding: 0; }
+  /* Each page fits one sheet, under the title on the first: never wider than the sheet, never taller. */
+  .page { max-width: min(100%, calc(88vh * var(--ratio, 0.7))); margin: 8px auto 0; break-inside: avoid; box-shadow: 0 0 0 1px var(--border); }
+  .notes { break-before: page; max-width: none; padding: 0; border-top: 0; }
+  .note { break-inside: avoid-page; }
+}

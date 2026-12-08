@@ -15,16 +15,12 @@ import ICONS from 'annoprint:icons';
 import { boxesOf, pageFromItems, type PageText, type Box } from '../pdf';
 import { fold, resolveTarget } from '../anchoring';
 import type { Annotation, AnnotationSet, Target } from '../schema';
-import { esc, renderMarkdown } from './md';
+import { categoryLook, handwritingHtml, inReadingOrder, label, noteBodyHtml, quoteLine } from '../note-html';
+import { esc } from './md';
 
 // Run pdf.js's worker code on the main thread: one file, no worker URL to serve.
 (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = pdfWorker;
 
-const INK = '#1f47b8';
-// Okabe-Ito-like hues, darkened so white text on a chip passes 4.5:1, none near the rust that marks
-// the selection; each category also gets its own underline style, so colour is never the only cue.
-const PALETTE = ['#0b62a8', '#6a4c9c', '#00785a', '#a3478a', '#856100', '#2b6c99'];
-const STYLES = ['solid', 'dashed', 'dotted', 'double', 'solid', 'dashed'];
 const WIDE = window.matchMedia('(min-width: 840px)');
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
@@ -32,13 +28,10 @@ const icon = (name: keyof typeof ICONS) => ICONS[name];
 
 const set: AnnotationSet = JSON.parse($('#annoprint-data').textContent!);
 const pdfBytes = Uint8Array.from(atob($('#annoprint-pdf').textContent!.trim()), (c) => c.charCodeAt(0));
-const annotations = [...set.annotations].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+const annotations = inReadingOrder(set.annotations);
 const byId = new Map(annotations.map((a) => [a.id, a]));
 
-const categories = new Map((set.categories ?? []).map((c, i) => [c.id, { ...c, color: c.color ?? PALETTE[i % PALETTE.length]!, style: STYLES[i % STYLES.length]! }]));
-const colorOf = (a: Annotation) => (a.category && categories.get(a.category)?.color) || INK;
-const styleOf = (a: Annotation) => (a.category && categories.get(a.category)?.style) || 'solid';
-const label = (a: Annotation) => a.title || a.ocr?.text || a.ocr?.raw || a.id;
+const { categories, colorOf, styleOf, of: categoryOf } = categoryLook(set);
 
 const layers = { highlights: true, numbers: true, arrows: true, toConfirm: false, hidden: new Set<string>() };
 let selected: string | undefined;
@@ -75,6 +68,7 @@ async function renderPages() {
     el.className = 'page';
     el.dataset.page = String(n);
     el.style.aspectRatio = `${vp.width} / ${vp.height}`;
+    el.style.setProperty('--ratio', String(vp.width / vp.height));
     el.innerHTML = `<canvas aria-hidden="true"></canvas><div class="overlay"></div><svg class="arrows" viewBox="0 0 1000 ${Math.round((1000 * vp.height) / vp.width)}" preserveAspectRatio="none" aria-hidden="true"></svg><span class="loading">Rendering page ${n}</span>`;
     el.setAttribute('aria-label', `Page ${n}`);
     host.append(el);
@@ -210,7 +204,7 @@ function placeChips(chips: Chip[]) {
       n.textContent = c.a.id;
       n.style.setProperty('--c', colorOf(c.a));
       n.setAttribute('aria-label', `${c.a.id}: ${label(c.a)}`);
-      n.style.top = `${y}px`;
+      n.style.top = pct(y / H); // a fraction of the page, so a chip stays by its mark when print resizes it
       n.style[right ? 'right' : 'left'] = 'var(--chip-out)';
       n.addEventListener('click', () => open(c.a.id));
       for (const [ev, on] of [['mouseenter', true], ['mouseleave', false]] as const) n.addEventListener(ev, () => hover(c.a.id, on));
@@ -291,50 +285,20 @@ function renderList() {
   mark();
 }
 
-function quoteLine(t: Target) {
-  const note = t.note ? ` <span class="muted">(${esc(t.note)})</span>` : '';
-  if (!t.quote) return `page ${t.page}, a mark in the margin${note}`;
-  const ex = t.quote.exact.length > 90 ? t.quote.exact.slice(0, 87) + '…' : t.quote.exact;
-  return `page ${t.page}: “${esc(ex)}”${note}`;
-}
-
 function detailHtml(a: Annotation): string {
   const i = annotations.indexOf(a);
   const prev = annotations[i - 1];
   const next = annotations[i + 1];
-  const ocr = a.ocr
-    ? `<p class="hand-line">${icon('pen-line')}<span><span class="hand">${esc(a.ocr.text ?? a.ocr.raw)}</span>${a.ocr.text && a.ocr.text !== a.ocr.raw ? `<span class="muted"> (first read as “${esc(a.ocr.raw)}”)</span>` : ''}</span></p>`
-    : '';
-  const cat = a.category ? categories.get(a.category) : undefined;
-  const related = (a.related ?? [])
-    .map((r) => {
-      const href = r.url ? relatedHref(r.url, r.selector) : undefined;
-      return `<li>${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${keepIcon(r.label)}</a>` : esc(r.label)}${r.note ? `<span class="muted"> · ${esc(r.note)}</span>` : ''}</li>`;
-    })
-    .join('');
-  const see = (a.see ?? []).filter((s) => byId.has(s)).map((s) => `<a href="#${encodeURIComponent(s)}">${esc(s)}</a>`).join(', ');
+  const cat = categoryOf(a);
   return `
-    <p class="where">${a.targets.map(quoteLine).join('<br>')}${cat ? ` · <span class="cat" style="--c:${cat.color};--s:${cat.style}">${esc(cat.label)}</span>` : ''}</p>
-    ${ocr}
-    ${a.commentary ? `<div class="commentary">${renderMarkdown(a.commentary)}</div>` : ''}
-    ${a.agentNote ? `<section class="agent-note" aria-label="Agent's note"><h3>Agent's note</h3><div class="commentary">${renderMarkdown(a.agentNote)}</div></section>` : ''}
-    ${a.questions?.length ? `<h3>Questions</h3><ul class="questions">${a.questions.map((q) => `<li>${esc(q)}</li>`).join('')}</ul>` : ''}
-    ${related ? `<h3>Possibly related</h3><ul class="related">${related}</ul>` : ''}
-    ${see ? `<p class="see">See also ${see}</p>` : ''}
+    <p class="where">${a.targets.map((t) => quoteLine(t, { max: 90 })).join('<br>')}${cat ? ` · <span class="cat" style="--c:${cat.color};--s:${cat.style}">${esc(cat.label)}</span>` : ''}</p>
+    ${handwritingHtml(a, { icon: icon('pen-line') })}
+    ${noteBodyHtml(a, { known: (id) => byId.has(id), linkLabel: keepIcon })}
     <nav class="step">
       <button class="iconbtn" data-go="${prev ? esc(prev.id) : ''}" ${prev ? '' : 'disabled'} aria-label="Previous annotation">${icon('chevron-left')}</button>
       <span class="muted">${i + 1} of ${annotations.length}</span>
       <button class="iconbtn" data-go="${next ? esc(next.id) : ''}" ${next ? '' : 'disabled'} aria-label="Next annotation">${icon('chevron-right')}</button>
     </nav>`;
-}
-
-/** A link to a related passage: the URL with a Text Fragment (where browsers support one) and our own `#q=` form. */
-function relatedHref(url: string, sel?: { exact: string; prefix?: string; suffix?: string }) {
-  if (!sel || url.includes('#')) return url;
-  const enc = (s: string) => encodeURIComponent(s).replace(/-/g, '%2D');
-  const words = sel.exact.split(/\s+/);
-  const text = words.length > 8 ? `${enc(words.slice(0, 4).join(' '))},${enc(words.slice(-4).join(' '))}` : enc(sel.exact);
-  return `${url}#:~:text=${text}`;
 }
 
 /** Whether the entry under the current one is this page's own (so Back stays on the page). */

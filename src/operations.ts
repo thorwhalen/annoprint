@@ -41,7 +41,7 @@ export async function checkPdf(set: unknown, pdf?: Uint8Array) {
 }
 
 /** The replica page (HTML) for an anchored set and its PDF. */
-export const replicaOf = (set: unknown, pdf: Uint8Array, options: { template?: string } = {}) => buildReplica(set, pdf, options);
+export const replicaOf = (set: unknown, pdf: Uint8Array, options: Parameters<typeof buildReplica>[2] = {}) => buildReplica(set, pdf, options);
 
 /**
  * Annotations written in Markdown to a set: anchored when the PDF is given (with problems and

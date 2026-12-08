@@ -9,7 +9,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join, sep } from 'node:path';
 import { readPdf as readPdfWith } from './read';
-import { fillReplica } from './replica';
+import { fillReplica, type ReplicaOptions } from './replica';
 import type { PdfText } from './pdf';
 
 /**
@@ -44,6 +44,6 @@ export async function replicaTemplate(): Promise<string> {
 }
 
 /** Build the replica page for an anchored set and its PDF. */
-export async function buildReplica(set: unknown, pdf: Uint8Array, { template }: { template?: string } = {}): Promise<string> {
-  return fillReplica(template ?? (await replicaTemplate()), set, pdf);
+export async function buildReplica(set: unknown, pdf: Uint8Array, { template, ...options }: ReplicaOptions & { template?: string } = {}): Promise<string> {
+  return fillReplica(template ?? (await replicaTemplate()), set, pdf, options);
 }

@@ -9,7 +9,7 @@
  *   annoprint find <pdf> <text> [--page N] [--near T]      where a phrase is on a page, with context
  *   annoprint anchor <draft.json> --pdf <pdf> [--out F]    anchor every target; report problems and how each matched
  *   annoprint check <set.json> [--pdf <pdf>]               are all anchors still found
- *   annoprint replica <set.json> --pdf <pdf> --out F.html  one self-contained HTML page with the annotations
+ *   annoprint replica <set.json> --pdf <pdf> --out F.html  one self-contained HTML page with the annotations (--no-notes: do not write them out below the pages)
  *   annoprint import <file.md> [--pdf <pdf>] [--title T] [--uri U] [--id I] [--page N] [--out F]
  *   annoprint export <set.json> [--format md|w3c|json]
  *   annoprint schema [--input]                             JSON Schema of a set (or of a draft)
@@ -26,7 +26,7 @@ interactive. Every command maps onto one function of the operations list in anno
   annoprint find <pdf> <text> [--page N] [--near T]      where a phrase is on a page, with context
   annoprint anchor <draft.json> --pdf <pdf> [--out F]    anchor every target; report problems and how each matched
   annoprint check <set.json> [--pdf <pdf>]               are all anchors still found
-  annoprint replica <set.json> --pdf <pdf> --out F.html  one self-contained HTML page with the annotations
+  annoprint replica <set.json> --pdf <pdf> --out F.html  one self-contained HTML page with the annotations (--no-notes: do not write them out below the pages)
   annoprint import <file.md> [--pdf <pdf>] [--title T] [--uri U] [--id I] [--page N] [--out F]
   annoprint export <set.json> [--format md|w3c|json]
   annoprint schema [--input]                             JSON Schema of a set (or of a draft)`;
@@ -51,6 +51,7 @@ async function main(argv: string[]): Promise<number> {
       id: { type: 'string' },
       'min-quality': { type: 'string' },
       input: { type: 'boolean' },
+      'no-notes': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -90,7 +91,7 @@ async function main(argv: string[]): Promise<number> {
       return r.ok ? 0 : 2;
     }
     case 'replica': {
-      const html = await op.replica(await readJson(need(p[0], 'a set (JSON)')), await bytes(need(o.pdf, '--pdf')));
+      const html = await op.replica(await readJson(need(p[0], 'a set (JSON)')), await bytes(need(o.pdf, '--pdf')), { notes: o['no-notes'] ? 'none' : 'static' });
       const file = need(o.out, '--out');
       await writeFile(file, html);
       out({ out: file, bytes: html.length });

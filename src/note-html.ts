@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Thor Whalen
+/**
+ * One annotation as HTML, shared by the replica's script (the detail pane and sheet) and by the
+ * static notes section `fillReplica` writes into the page, which needs no script and so survives
+ * printing. Pure string functions; everything from the set is escaped.
+ */
+import type { Annotation, AnnotationSet, Target } from './schema';
+import { esc, renderMarkdown } from './viewer/md';
+
+const INK = '#1f47b8';
+// Okabe-Ito-like hues, darkened so white text on a chip passes 4.5:1, none near the rust that marks
+// the selection; each category also gets its own underline style, so colour is never the only cue.
+const PALETTE = ['#0b62a8', '#6a4c9c', '#00785a', '#a3478a', '#856100', '#2b6c99'];
+const STYLES = ['solid', 'dashed', 'dotted', 'double', 'solid', 'dashed'];
+
+/** A set's own colour is used only when it is plainly a colour: it ends up inside a style attribute. */
+const SAFE_COLOR = /^(#[0-9a-f]{3,8}|[a-z]+|(rgb|rgba|hsl|hsla|oklch|oklab|lab|lch)\([0-9a-z.,%/ +-]*\))$/i;
+
+/** Colour, underline style and label of every category, and of an annotation. */
+export function categoryLook(set: Pick<AnnotationSet, 'categories'>) {
+  const categories = new Map(
+    (set.categories ?? []).map((c, i) => [c.id, { ...c, color: c.color && SAFE_COLOR.test(c.color) ? c.color : PALETTE[i % PALETTE.length]!, style: STYLES[i % STYLES.length]! }]),
+  );
+  const of = (a: Annotation) => (a.category ? categories.get(a.category) : undefined);
+  return { categories, of, colorOf: (a: Annotation) => of(a)?.color ?? INK, styleOf: (a: Annotation) => of(a)?.style ?? 'solid' };
+}
+
+export const inReadingOrder = (annotations: Annotation[]) => [...annotations].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+
+export const label = (a: Annotation) => a.title || a.ocr?.text || a.ocr?.raw || a.id;
+
+/** Where a target is: the page and the quoted words (cut at `max` characters when given). */
+export function quoteLine(t: Target, { max = Infinity }: { max?: number } = {}) {
+  const note = t.note ? ` <span class="muted">(${esc(t.note)})</span>` : '';
+  if (!t.quote) return `page ${t.page}, a mark in the margin${note}`;
+  const ex = t.quote.exact.length > max ? t.quote.exact.slice(0, max - 3) + '…' : t.quote.exact;
+  return `page ${t.page}: “${esc(ex)}”${note}`;
+}
+
+/** The handwriting, as read. */
+export function handwritingHtml(a: Annotation, { icon = '' }: { icon?: string } = {}) {
+  if (!a.ocr) return '';
+  const first = a.ocr.text && a.ocr.text !== a.ocr.raw ? `<span class="muted"> (first read as “${esc(a.ocr.raw)}”)</span>` : '';
+  return `<p class="hand-line">${icon}<span><span class="hand">${esc(a.ocr.text ?? a.ocr.raw)}</span>${first}</span></p>`;
+}
+
+/** A link to a related passage: the URL with a Text Fragment (where browsers support one). */
+export function relatedHref(url: string, sel?: { exact: string }) {
+  // Only schemes that open a document: `javascript:` and `data:` from a set must never become links.
+  const scheme = /^\s*([a-z][a-z0-9+.-]*):/i.exec(url.replace(/[\u0000-\u001f]/g, ''))?.[1]?.toLowerCase();
+  if (scheme && !['http', 'https', 'mailto', 'file', 'annals'].includes(scheme)) return undefined;
+  if (!sel || url.includes('#')) return url;
+  const enc = (s: string) => encodeURIComponent(s).replace(/-/g, '%2D');
+  const words = sel.exact.split(/\s+/);
+  const text = words.length > 8 ? `${enc(words.slice(0, 4).join(' '))},${enc(words.slice(-4).join(' '))}` : enc(sel.exact);
+  return `${url}#:~:text=${text}`;
+}
+
+/**
+ * Everything written about an annotation: commentary, the agent's note, questions, related
+ * passages and cross-references. `known` says which `see` ids exist; `linkLabel` renders a
+ * related link's text (already escaped by the default).
+ */
+export function noteBodyHtml(a: Annotation, { known, linkLabel = esc }: { known: (id: string) => boolean; linkLabel?: (label: string) => string }) {
+  const related = (a.related ?? [])
+    .map((r) => {
+      const href = r.url ? relatedHref(r.url, r.selector) : undefined;
+      return `<li>${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${linkLabel(r.label)}</a>` : esc(r.label)}${r.note ? `<span class="muted"> · ${esc(r.note)}</span>` : ''}</li>`;
+    })
+    .join('');
+  const see = (a.see ?? []).filter(known).map((s) => `<a href="#${encodeURIComponent(s)}">${esc(s)}</a>`).join(', ');
+  return [
+    a.commentary ? `<div class="commentary">${renderMarkdown(a.commentary)}</div>` : '',
+    a.agentNote ? `<section class="agent-note" aria-label="Agent's note"><h3>Agent's note</h3><div class="commentary">${renderMarkdown(a.agentNote)}</div></section>` : '',
+    a.questions?.length ? `<h3>Questions</h3><ul class="questions">${a.questions.map((q) => `<li>${esc(q)}</li>`).join('')}</ul>` : '',
+    related ? `<h3>Possibly related</h3><ul class="related">${related}</ul>` : '',
+    see ? `<p class="see">See also ${see}</p>` : '',
+  ].join('');
+}
+
+/** Every annotation written out in full, in reading order: plain HTML that needs no script. */
+export function staticNotesHtml(set: AnnotationSet): string {
+  if (!set.annotations.length) return '';
+  const look = categoryLook(set);
+  const ids = new Set(set.annotations.map((a) => a.id));
+  const blocks = inReadingOrder(set.annotations)
+    .map((a) => {
+      const cat = look.of(a);
+      const title = label(a) === a.id ? '' : ` <span>${esc(label(a))}</span>`;
+      return `<article class="note" id="note-${esc(a.id)}" style="--c:${look.colorOf(a)}">
+<h3 class="note-title"><a class="chip" href="#${encodeURIComponent(a.id)}">${esc(a.id)}</a>${title}${a.status === 'to-confirm' ? ' <span class="badge">to confirm</span>' : ''}</h3>
+<p class="where">${a.targets.map((t) => quoteLine(t)).join('<br>')}${cat ? ` · <span class="cat" style="--c:${cat.color};--s:${cat.style}">${esc(cat.label)}</span>` : ''}</p>
+${handwritingHtml(a)}${noteBodyHtml(a, { known: (id) => ids.has(id) })}
+</article>`;
+    })
+    .join('\n');
+  return `<section class="notes" aria-labelledby="notes-title">\n<h2 id="notes-title">Notes</h2>\n${blocks}\n</section>`;
+}
