@@ -178,4 +178,3 @@ fieldset input { width: 20px; height: 20px; accent-color: var(--brand); }
 /* Collapsible blocks in a note (::: details) */
 .commentary details { margin: 6px 0; padding: 4px 10px; border-left: 2px solid color-mix(in srgb, currentColor 25%, transparent); }
 .commentary summary { cursor: pointer; font-weight: 600; font-size: 0.95em; }
-@media print { .commentary details > *:not(summary) { display: block; } }
