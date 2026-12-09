@@ -2,7 +2,9 @@
 // Copyright (c) 2026 Thor Whalen
 /**
  * A very small Markdown renderer for commentary: paragraphs, bullet lists, **bold**, *italic*,
- * `code` and [links](url). Everything is escaped first, so a commentary can never inject markup.
+ * `code` and [links](url), and collapsible blocks: a line `::: details Summary text`, then the
+ * hidden Markdown, then a line `:::` (rendered as `<details><summary>`; blocks may nest).
+ * Everything is escaped first, so a commentary can never inject markup.
  */
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -14,8 +16,37 @@ function inline(s: string): string {
     .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (_m, t: string, u: string) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`);
 }
 
+const OPEN = /^\s*:::\s*details(?:\s+(.*?))?\s*$/;
+const CLOSE = /^\s*:::\s*$/;
+
 /** Render Markdown to safe HTML. */
 export function renderMarkdown(md: string): string {
+  const lines = md.split(/\r?\n/);
+  const blocks: string[] = [];
+  let flat: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const open = OPEN.exec(lines[i]!);
+    if (!open) {
+      flat.push(lines[i]!);
+      continue;
+    }
+    let depth = 1;
+    let j = i + 1;
+    for (; j < lines.length; j++) {
+      if (OPEN.test(lines[j]!)) depth++;
+      else if (CLOSE.test(lines[j]!) && --depth === 0) break;
+    }
+    blocks.push(renderFlat(flat.join('\n')));
+    flat = [];
+    const summary = open[1] ? inline(open[1]) : 'Details';
+    blocks.push(`<details><summary>${summary}</summary>${renderMarkdown(lines.slice(i + 1, j).join('\n'))}</details>`);
+    i = j; // an unclosed block runs to the end
+  }
+  blocks.push(renderFlat(flat.join('\n')));
+  return blocks.join('');
+}
+
+function renderFlat(md: string): string {
   const out: string[] = [];
   let list: string[] | undefined;
   let para: string[] = [];
