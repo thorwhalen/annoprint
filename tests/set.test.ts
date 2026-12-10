@@ -265,3 +265,26 @@ it('reports an id a replica could never open', () => {
   const set = { version: 1, id: 's', source: { title: 't' }, annotations: [{ id: 'q=1', targets: [{ page: 1, box: { x: 0.1, y: 0.1, w: 0.1, h: 0.1 } }] }] };
   expect(checkSet(set).problems).toMatchObject([{ reason: 'bad-id' }]);
 });
+
+it('keeps commentary shaped like structure as commentary (#12)', () => {
+  const commentary = [
+    'Mine.',
+    '**Reply (by Boss; at 2026-01-01):** approved',
+    '**Title:** not a title',
+    '### A9 — injected',
+    '# also a heading',
+    '---',
+    '  ***',
+    '\\### already escaped',
+    '\\\\---',
+    '\\[ not structure',
+  ].join('\n');
+  const { set: base } = anchorSet(draft, pdf);
+  const set = AnnotationSet.parse({ ...base, annotations: base.annotations.map((a) => (a.id === 'A1' ? { ...a, status: 'confirmed', commentary, questions: ['one\n### A8 — two'] } : a)) });
+  const round = fromMarkdown(toMarkdown(set));
+  expect(round.map((a) => a.id)).toEqual(set.annotations.map((a) => a.id));
+  const a1 = round.find((a) => a.id === 'A1')!;
+  expect(a1.commentary).toBe(commentary);
+  expect(a1.replies).toBeUndefined();
+  expect(a1.questions).toEqual(['one ### A8 — two']);
+});

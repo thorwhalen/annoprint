@@ -16,6 +16,8 @@
  * context, and the words before the passage are a `near` hint; the
  * OCR line's quoted strings are the raw reading; Commentary runs to the next field, heading or
  * `---`. Anything else in a section is added to the commentary rather than dropped.
+ * A line of commentary that is meant as text but is shaped like structure (a heading, a field, a
+ * reply header, a `---` rule) is written with a leading `\\`, which reading takes off again.
  * Writing produces the same shape, with the shortest unique window as a readable anchor.
  */
 import type { AnnotationInput, AnnotationSet, TargetInput } from './schema';
@@ -36,6 +38,21 @@ function replyHeader(s: string): { by: string; at: string; ref?: string } | unde
   }
   return out.by && out.at ? (out as { by: string; at: string }) : undefined;
 }
+
+const SEPARATOR = /^\s*(---+|\*\*\*+)\s*$/;
+const ANY_HEADING = /^#{1,4}\s/;
+
+/** Whether reading would take this line as structure rather than as text. */
+function isStructure(line: string): boolean {
+  const reply = REPLY.exec(line);
+  return ANY_HEADING.test(line) || SEPARATOR.test(line) || FIELD.test(line) || (!!reply && !!replyHeader(reply[1]!));
+}
+// Counting the backslashes already there, so a line that starts with `\` comes back unchanged.
+const isEscapable = (line: string) => isStructure(line.replace(/^\\+/, ''));
+const unescapeLine = (line: string) => (line.startsWith('\\') && isEscapable(line) ? line.slice(1) : line);
+/** Text that follows a field label: its later lines must not read as structure. */
+const escapeText = (s: string) => s.split(/\r?\n/).map((l, i) => (i && isEscapable(l) ? `\\${l}` : l)).join('\n');
+const oneLine = (s: string) => s.replace(/\s*\r?\n\s*/g, ' ');
 
 const unquote = (s: string) => s.trim().replace(/^["“”']+|["“”'.,;]+$/g, '').trim();
 
@@ -140,7 +157,7 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
       open.lines.push(line.replace(/^> ?/, ''));
       continue;
     }
-    if (/^\s*(---+|\*\*\*+)\s*$/.test(line) || /^#{1,4}\s/.test(line)) {
+    if (SEPARATOR.test(line) || ANY_HEADING.test(line)) {
       flush();
       continue;
     }
@@ -156,10 +173,10 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
       cur.field = m[1]!.toLowerCase();
       (cur.fields[cur.field] ??= []).push(m[2]!);
     } else if (open && !open.quoted) {
-      open.lines.push(line);
+      open.lines.push(unescapeLine(line));
     } else if (line.trim() || cur.fields[cur.field]) {
       cur.reply = undefined;
-      (cur.fields[cur.field] ??= []).push(line);
+      (cur.fields[cur.field] ??= []).push(unescapeLine(line));
     }
   }
   flush();
@@ -180,15 +197,15 @@ export function toMarkdown(set: AnnotationSet): string {
           return `page ${t.page}, "${shown}"`;
         })
         .join('; ');
-      const lines = [`### ${a.id} — ${a.title ?? a.ocr?.text ?? a.ocr?.raw ?? ''}`.trimEnd(), `**Anchor:** ${anchors}.`];
-      if (a.ocr) lines.push(`**OCR:** "${a.ocr.text ?? a.ocr.raw}"${a.ocr.text && a.ocr.text !== a.ocr.raw ? ` (first read as "${a.ocr.raw}")` : ''}`);
+      const lines = [`### ${a.id} — ${oneLine(a.title ?? a.ocr?.text ?? a.ocr?.raw ?? '')}`.trimEnd(), `**Anchor:** ${anchors}.`];
+      if (a.ocr) lines.push(oneLine(`**OCR:** "${a.ocr.text ?? a.ocr.raw}"${a.ocr.text && a.ocr.text !== a.ocr.raw ? ` (first read as "${a.ocr.raw}")` : ''}`));
       if (a.mark !== 'other') lines.push(`**Mark:** ${a.mark}`);
-      if (a.commentary) lines.push(`**Commentary:** ${a.commentary}`);
+      if (a.commentary) lines.push(`**Commentary:** ${escapeText(a.commentary)}`);
       for (const r of a.replies ?? []) {
         const head = `by ${escapeValue(r.by)}; at ${escapeValue(r.at)}${r.ref ? `; ref ${escapeValue(r.ref)}` : ''}`;
         lines.push(`**Reply (${head}):**`, ...r.text.split(/\r?\n/).map((l) => (l ? `> ${l}` : '>')));
       }
-      if (a.questions?.length) lines.push('**Questions:**', ...a.questions.map((q) => `- ${q}`));
+      if (a.questions?.length) lines.push('**Questions:**', ...a.questions.map((q) => `- ${oneLine(q)}`));
       return lines.join('\n');
     });
   return blocks.join('\n\n---\n\n') + '\n';
