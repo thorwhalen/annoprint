@@ -51,8 +51,11 @@ function isStructure(line: string): boolean {
 const isEscapable = (line: string) => isStructure(line.replace(/^\\+/, ''));
 const unescapeLine = (line: string) => (line.startsWith('\\') && isEscapable(line) ? line.slice(1) : line);
 /** Text that follows a field label: its later lines must not read as structure. */
-const escapeText = (s: string) => s.split(/\r?\n/).map((l, i) => (i && isEscapable(l) ? `\\${l}` : l)).join('\n');
-const oneLine = (s: string) => s.replace(/\s*\r?\n\s*/g, ' ');
+// Every character a regex `.` stops at ends a line here: a lone `\r` or U+2028 left inside a line
+// would keep its field from being read at all.
+const LINE_BREAK = /\r\n|[\r\n\u2028\u2029]/;
+const escapeText = (s: string) => s.split(LINE_BREAK).map((l, i) => (i && isEscapable(l) ? `\\${l}` : l)).join('\n');
+const oneLine = (s: string) => s.replace(/\s*[\r\n\u2028\u2029]\s*/g, ' ');
 
 const unquote = (s: string) => s.trim().replace(/^["“”']+|["“”'.,;]+$/g, '').trim();
 
@@ -197,7 +200,7 @@ export function toMarkdown(set: AnnotationSet): string {
           return `page ${t.page}, "${shown}"`;
         })
         .join('; ');
-      const lines = [`### ${a.id} — ${oneLine(a.title ?? a.ocr?.text ?? a.ocr?.raw ?? '')}`.trimEnd(), `**Anchor:** ${anchors}.`];
+      const lines = [`### ${a.id} — ${oneLine(a.title ?? a.ocr?.text ?? a.ocr?.raw ?? '')}`.trimEnd(), oneLine(`**Anchor:** ${anchors}.`)];
       if (a.ocr) lines.push(oneLine(`**OCR:** "${a.ocr.text ?? a.ocr.raw}"${a.ocr.text && a.ocr.text !== a.ocr.raw ? ` (first read as "${a.ocr.raw}")` : ''}`));
       if (a.mark !== 'other') lines.push(`**Mark:** ${a.mark}`);
       if (a.commentary) lines.push(`**Commentary:** ${escapeText(a.commentary)}`);
