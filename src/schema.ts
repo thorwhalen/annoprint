@@ -134,6 +134,20 @@ export const Capture = z.looseObject({
   at: z.string().optional(),
 });
 
+export const FrontMatter = z
+  .looseObject({
+    text: z.string().optional().describe('Markdown: an introduction.'),
+    groups: z
+      .array(z.looseObject({ title: z.string(), text: z.string().optional().describe('Markdown.'), ids: z.array(z.string()).optional().describe('Ids of annotations in this set, shown as links.') }))
+      .optional()
+      .describe('Named lists of annotations ("review these first", a theme).'),
+  })
+  .describe('What the replica shows above the pages, with a legend of the categories.');
+
+export const Labels = z
+  .looseObject({ agentNote: z.string().min(1).optional(), questions: z.string().min(1).optional() })
+  .describe("This set's own headings for the agent's note and the questions (the agent's name, \"Ask Sam\").");
+
 export const AnnotationSet = z.looseObject({
   schema: z
     .string()
@@ -145,6 +159,8 @@ export const AnnotationSet = z.looseObject({
   source: Source,
   capture: Capture.optional(),
   categories: z.array(Category).optional(),
+  frontMatter: FrontMatter.optional(),
+  labels: Labels.optional(),
   annotations: z.array(Annotation),
 });
 

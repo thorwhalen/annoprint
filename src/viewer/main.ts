@@ -33,7 +33,7 @@ const byId = new Map(annotations.map((a) => [a.id, a]));
 
 const { categories, colorOf, styleOf, of: categoryOf } = categoryLook(set);
 
-const layers = { highlights: true, numbers: true, arrows: true, toConfirm: false, hidden: new Set<string>() };
+const layers = { highlights: true, numbers: true, arrows: true, agentNotes: true, toConfirm: false, hidden: new Set<string>() };
 let selected: string | undefined;
 const pageTexts = new Map<number, PageText>();
 
@@ -295,7 +295,7 @@ function detailHtml(a: Annotation): string {
   return `
     <p class="where">${a.targets.map((t) => quoteLine(t, { max: 90 })).join('<br>')}${cat ? ` · <span class="cat" style="--c:${cat.color};--s:${cat.style}">${esc(cat.label)}</span>` : ''}</p>
     ${handwritingHtml(a, { icon: icon('pen-line') })}
-    ${noteBodyHtml(a, { known: (id) => byId.has(id), linkLabel: keepIcon })}
+    ${noteBodyHtml(a, { known: (id) => byId.has(id), linkLabel: keepIcon, labels: set.labels })}
     <nav class="step">
       <button class="iconbtn" data-go="${prev ? esc(prev.id) : ''}" ${prev ? '' : 'disabled'} aria-label="Previous annotation">${icon('chevron-left')}</button>
       <span class="muted">${i + 1} of ${annotations.length}</span>
@@ -417,6 +417,7 @@ $('#btn-list').addEventListener('click', () => {
 
 function renderLayers() {
   const cats = [...categories.values()];
+  const hasAgentNotes = annotations.some((a) => a.agentNote);
   $('#layers-body').innerHTML = `
     <fieldset><legend>On the page</legend>
       <label><input type="checkbox" data-layer="highlights" ${layers.highlights ? 'checked' : ''}> Highlights</label>
@@ -425,6 +426,7 @@ function renderLayers() {
     </fieldset>
     ${cats.length ? `<fieldset><legend>Categories</legend>${cats.map((c) => `<label><input type="checkbox" data-cat="${esc(c.id)}" ${layers.hidden.has(c.id) ? '' : 'checked'}> <span class="cat" style="--c:${c.color};--s:${c.style}">${esc(c.label)}</span></label>`).join('')}</fieldset>` : ''}
     <fieldset><legend>Show</legend>
+      ${hasAgentNotes ? `<label><input type="checkbox" data-layer="agentNotes" ${layers.agentNotes ? 'checked' : ''}> ${esc(set.labels?.agentNote ?? "Agent's note")}</label>` : ''}
       <label><input type="checkbox" data-layer="toConfirm" ${layers.toConfirm ? 'checked' : ''}> Only what is still to confirm</label>
     </fieldset>
     <button class="textbtn" id="download">${icon('download')} Download annotations (JSON)</button>`;
@@ -432,6 +434,8 @@ function renderLayers() {
     i.addEventListener('change', () => {
       if (i.dataset.layer) (layers as unknown as Record<string, boolean>)[i.dataset.layer] = i.checked;
       if (i.dataset.cat) i.checked ? layers.hidden.delete(i.dataset.cat) : layers.hidden.add(i.dataset.cat);
+      // A class on the body: it reaches the pane, the sheet and the written-out notes (and so print).
+      document.body.classList.toggle('no-agent-notes', !layers.agentNotes);
       drawMarks();
       renderList();
     });

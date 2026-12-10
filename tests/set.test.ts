@@ -4,6 +4,8 @@ import { beforeAll, expect, it } from 'vitest';
 import { readPdf } from '../src/node-io';
 import { anchorSet, checkSet } from '../src/capture';
 import { fromMarkdown, toMarkdown } from '../src/markdown';
+import { renderMarkdown } from '../src/md-html';
+import { staticNotesHtml } from '../src/note-html';
 import { toW3C } from '../src/w3c';
 import { buildReplica } from '../src/node-io';
 import { AnnotationSet, type AnnotationSetInput } from '../src/schema';
@@ -299,4 +301,37 @@ it('keeps commentary shaped like structure as commentary (#12)', () => {
   expect(again.map((a) => a.id)).toEqual(broken.annotations.map((a) => a.id));
   expect(again.find((a) => a.id === 'A1')!.commentary).toBe('a\n### A9 — x\n---');
   expect(again.find((a) => a.id === 'A1')!.replies).toEqual([{ by: 'Sam X', at: '2026 x', text: 'theirs' }]);
+});
+
+it('opens with front matter and uses the set\'s own headings (#13)', async () => {
+  const { set } = anchorSet(draft, pdf);
+  const own = AnnotationSet.parse({
+    ...set,
+    categories: [{ id: 'c', label: 'Wording' }],
+    frontMatter: { text: 'Read [the other](other.html#A11).', groups: [{ title: 'First <this>', ids: ['A1', 'Z9'] }] },
+    labels: { agentNote: 'Found by <Bot>', questions: 'Ask Sam' },
+    annotations: set.annotations.map((a) => (a.id === 'A1' ? { ...a, agentNote: 'n', questions: ['q?'] } : a)),
+  });
+  const html = await buildReplica(own, pdfBytes, { notes: 'none' });
+  const front = /<section class="front"[\s\S]*?<\/section>/.exec(html)![0];
+  expect(html.indexOf(front)).toBeLessThan(html.indexOf('<main'));
+  expect(front).toContain('href="other.html#A11"');
+  expect(front).toContain('First &lt;this&gt;');
+  expect(front).toContain('<a href="#A1">A1</a>');
+  expect(front).toContain('Z9 (not in this set)');
+  expect(front).toContain('Wording');
+  const notes = staticNotesHtml(own);
+  expect(notes).toContain('<h3>Found by &lt;Bot&gt;</h3>');
+  expect(notes).toContain('<h3>Ask Sam</h3>');
+  expect(notes).not.toContain('Agent');
+  expect(await buildReplica(set, pdfBytes)).not.toContain('<section class="front"');
+});
+
+it('links relative addresses and no other scheme (#13)', () => {
+  expect(renderMarkdown('[a](#A7)')).toContain('<a href="#A7">a</a>');
+  expect(renderMarkdown('[a](other.html#A7)')).toContain('href="other.html#A7" target="_blank"');
+  for (const bad of ['javascript:alert(1)', 'JavaScript:x.y', 'data:text/html,#', '\u0001javascript:a.b', 'vbscript:#']) {
+    expect(renderMarkdown(`[a](${bad})`)).not.toContain('<a ');
+  }
+  expect(renderMarkdown('[a](aside)')).not.toContain('<a ');
 });

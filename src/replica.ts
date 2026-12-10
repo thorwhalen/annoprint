@@ -6,7 +6,7 @@
  * No network, no storage: it works as a mail attachment, from a file, or served anywhere
  * (including under a `sandbox` Content-Security-Policy, as annals serves documents).
  */
-import { staticNotesHtml } from './note-html';
+import { frontMatterHtml, staticNotesHtml } from './note-html';
 import { AnnotationSet } from './schema';
 
 /** JSON safe inside a <script> element. */
@@ -37,7 +37,10 @@ export function fillReplica(template: string, set: unknown, pdf: Uint8Array, { n
   // A template made before the slot existed still gets the notes, at the end of its body.
   const end = template.lastIndexOf('</body>');
   if (!template.includes('<!--NOTES-->') && end >= 0) template = `${template.slice(0, end)}<!--NOTES-->${template.slice(end)}`;
+  const start = template.indexOf('<main');
+  if (!template.includes('<!--FRONT-->') && start >= 0) template = `${template.slice(0, start)}<!--FRONT-->${template.slice(start)}`;
   const slots: Record<string, () => string> = {
+    '<!--FRONT-->': () => frontMatterHtml(parsed),
     '<title>Annotations</title>': () => `<title>${escapeHtml(parsed.title ?? parsed.source.title)} · annotations</title>`,
     '<!--NOTES-->': () => (notes === 'static' ? staticNotesHtml(parsed) : ''),
     '/*DATA*/': () => scriptJson(parsed),
@@ -45,7 +48,7 @@ export function fillReplica(template: string, set: unknown, pdf: Uint8Array, { n
   };
   // One pass, each slot once: text from the set can then never be mistaken for a later slot.
   const filled = new Set<string>();
-  return template.replace(/<title>Annotations<\/title>|<!--NOTES-->|\/\*DATA\*\/|\/\*PDF\*\//g, (slot) => {
+  return template.replace(/<title>Annotations<\/title>|<!--FRONT-->|<!--NOTES-->|\/\*DATA\*\/|\/\*PDF\*\//g, (slot) => {
     if (filled.has(slot)) return slot;
     filled.add(slot);
     return slots[slot]!();

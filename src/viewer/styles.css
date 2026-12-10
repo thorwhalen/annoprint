@@ -153,6 +153,11 @@ fieldset input { width: 20px; height: 20px; accent-color: var(--brand); }
 .row:active, .textbtn:active, .num:active { filter: brightness(0.94); }
 
 /* ---- every note in full, below the pages (needs no script; this is what prints) ---- */
+.front { max-width: 900px; margin: 0 auto; padding: 16px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.front h2 { margin: 16px 0 4px; font-size: 17px; }
+.front ul { margin: 4px 0; }
+.front .legend { display: flex; flex-wrap: wrap; gap: 12px; padding: 0; list-style: none; }
+.no-agent-notes .agent-note { display: none; }
 .notes { max-width: 900px; margin: 0 auto; padding: 24px 16px 96px; border-top: 1px solid var(--border); }
 .notes h2 { margin: 0 0 8px; font-size: 20px; }
 .note { padding: 12px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
