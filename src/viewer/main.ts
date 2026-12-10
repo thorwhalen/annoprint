@@ -328,7 +328,12 @@ function leave() {
 }
 
 function route() {
-  let h = decodeURIComponent(location.hash.slice(1));
+  let h = location.hash.slice(1);
+  try {
+    h = decodeURIComponent(h);
+  } catch {
+    // a stray `%` in a hand-written link: take the hash as written
+  }
   if (h.startsWith('note-') && !byId.has(h)) h = h.slice('note-'.length); // a cross-reference in the written-out notes
   if (h.startsWith('q=')) return showPassage(h);
   selected = byId.has(h) ? h : undefined;

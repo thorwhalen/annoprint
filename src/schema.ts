@@ -145,7 +145,7 @@ export const FrontMatter = z
   .describe('What the replica shows above the pages, with a legend of the categories.');
 
 export const Labels = z
-  .looseObject({ agentNote: z.string().min(1).optional(), questions: z.string().min(1).optional() })
+  .looseObject({ agentNote: z.string().trim().min(1).optional(), questions: z.string().trim().min(1).optional() })
   .describe("This set's own headings for the agent's note and the questions (the agent's name, \"Ask Sam\").");
 
 export const AnnotationSet = z.looseObject({

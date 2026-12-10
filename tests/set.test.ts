@@ -330,7 +330,7 @@ it('opens with front matter and uses the set\'s own headings (#13)', async () =>
 it('links relative addresses and no other scheme (#13)', () => {
   expect(renderMarkdown('[a](#A7)')).toContain('<a href="#A7">a</a>');
   expect(renderMarkdown('[a](other.html#A7)')).toContain('href="other.html#A7" target="_blank"');
-  for (const bad of ['javascript:alert(1)', 'JavaScript:x.y', 'data:text/html,#', '\u0001javascript:a.b', 'vbscript:#']) {
+  for (const bad of ['javascript:alert(1)', 'JavaScript:x.y', 'data:text/html,#', '\u0001javascript:a.b', 'vbscript:#', '//other.example/x', '\\\\other.example\\x']) {
     expect(renderMarkdown(`[a](${bad})`)).not.toContain('<a ');
   }
   expect(renderMarkdown('[a](aside)')).not.toContain('<a ');
