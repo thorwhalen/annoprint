@@ -2,18 +2,22 @@
 // Copyright (c) 2026 Thor Whalen
 /**
  * A very small Markdown renderer for commentary: paragraphs, bullet lists, **bold**, *italic*,
- * `code` and [links](url), and collapsible blocks: a line `::: details Summary text`, then the
+ * `code` and [links](url) (http, https, or relative: no other scheme), and collapsible blocks: a line `::: details Summary text`, then the
  * hidden Markdown, then a line `:::` (rendered as `<details><summary>`; blocks may nest).
  * Everything is escaped first, so a commentary can never inject markup.
  */
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+// A relative URL has no colon before its first `/`, `?` or `#` (so no scheme), and has to look
+// like an address (`#A7`, `other.html`, `a/b`), so a bracketed aside stays text.
+const LINK = /\[([^\]]+)\]\((https?:[^)\s]+|(?![/\\]{2}|\\|[^)\s/?#]*:)[^)\s]*[#./][^)\s]*)\)/g;
 
 function inline(s: string): string {
   return esc(s)
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
-    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (_m, t: string, u: string) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`);
+    .replace(LINK, (_m, t: string, u: string) => `<a href="${u}"${u.startsWith('#') ? '' : ' target="_blank" rel="noopener"'}>${t}</a>`);
 }
 
 const OPEN = /^\s*:::\s*details(?:\s+(.*?))?\s*$/;

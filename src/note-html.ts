@@ -64,8 +64,15 @@ export function relatedHref(url: string, sel?: { exact: string }) {
  */
 export function noteBodyHtml(
   a: Annotation,
-  { known, linkLabel = esc, seeHref = (id) => `#${encodeURIComponent(id)}` }: { known: (id: string) => boolean; linkLabel?: (label: string) => string; seeHref?: (id: string) => string },
+  {
+    known,
+    linkLabel = esc,
+    seeHref = (id) => `#${encodeURIComponent(id)}`,
+    labels,
+  }: { known: (id: string) => boolean; linkLabel?: (label: string) => string; seeHref?: (id: string) => string; labels?: AnnotationSet['labels'] },
 ) {
+  const agentLabel = esc(labels?.agentNote ?? "Agent's note");
+  const questionsLabel = esc(labels?.questions ?? 'Questions');
   const related = (a.related ?? [])
     .map((r) => {
       const href = r.url ? relatedHref(r.url, r.selector) : undefined;
@@ -80,11 +87,30 @@ export function noteBodyHtml(
       const when = `<time datetime="${esc(r.at)}">${esc(r.at.slice(0, 10))}</time>`;
       return `<section class="reply" aria-label="Reply from ${esc(r.by)}"><h3>${esc(r.by)} replied · ${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${when}</a>` : when}${r.ref && !href && relatedHref(r.ref) ? ` · ${esc(r.ref)}` : ''}</h3><div class="commentary">${renderMarkdown(r.text)}</div></section>`;
     }),
-    a.agentNote ? `<section class="agent-note" aria-label="Agent's note"><h3>Agent's note</h3><div class="commentary">${renderMarkdown(a.agentNote)}</div></section>` : '',
-    a.questions?.length ? `<h3>Questions</h3><ul class="questions">${a.questions.map((q) => `<li>${esc(q)}</li>`).join('')}</ul>` : '',
+    a.agentNote ? `<section class="agent-note" aria-label="${agentLabel}"><h3>${agentLabel}</h3><div class="commentary">${renderMarkdown(a.agentNote)}</div></section>` : '',
+    a.questions?.length ? `<h3>${questionsLabel}</h3><ul class="questions">${a.questions.map((q) => `<li>${esc(q)}</li>`).join('')}</ul>` : '',
     related ? `<h3>Possibly related</h3><ul class="related">${related}</ul>` : '',
     see ? `<p class="see">See also ${see}</p>` : '',
   ].join('');
+}
+
+/** The set's front matter and category legend, as the section above the pages ('' without any). */
+export function frontMatterHtml(set: AnnotationSet): string {
+  const front = set.frontMatter;
+  if (!front) return '';
+  const look = categoryLook(set);
+  const byId = new Map(set.annotations.map((a) => [a.id, a]));
+  // An id the set does not have stays visible as text: a list to review must not lose a line silently.
+  const item = (id: string) => {
+    const a = byId.get(id);
+    if (!a) return `<li><span class="muted">${esc(id)} (not in this set)</span></li>`;
+    return `<li><a href="#${encodeURIComponent(id)}">${esc(id)}</a>${label(a) === id ? '' : ` ${esc(label(a))}`}</li>`;
+  };
+  const markdown = (md: string | undefined) => (md ? `<div class="commentary">${renderMarkdown(md)}</div>` : '');
+  const groups = (front.groups ?? []).map((g) => `<h2>${esc(g.title)}</h2>${markdown(g.text)}${g.ids?.length ? `<ul>${g.ids.map(item).join('')}</ul>` : ''}`);
+  const legend = [...look.categories.values()].map((c) => `<li><span class="cat" style="--c:${c.color};--s:${c.style}">${esc(c.label)}</span></li>`).join('');
+  const body = [markdown(front.text), legend ? `<ul class="legend" aria-label="Categories">${legend}</ul>` : '', ...groups].join('');
+  return body ? `<section class="front" aria-label="About these notes">${body}</section>` : '';
 }
 
 /** Every annotation written out in full, in reading order: plain HTML that needs no script. */
@@ -99,7 +125,7 @@ export function staticNotesHtml(set: AnnotationSet): string {
       return `<article class="note" id="note-${esc(a.id)}" style="--c:${look.colorOf(a)}">
 <h3 class="note-title"><a class="chip" href="#${encodeURIComponent(a.id)}">${esc(a.id)}</a>${title}${a.status === 'to-confirm' ? ' <span class="badge">to confirm</span>' : ''}</h3>
 <p class="where">${a.targets.map((t) => quoteLine(t)).join('<br>')}${cat ? ` · <span class="cat" style="--c:${cat.color};--s:${cat.style}">${esc(cat.label)}</span>` : ''}</p>
-${handwritingHtml(a)}${noteBodyHtml(a, { known: (id) => ids.has(id), seeHref: (id) => `#note-${encodeURIComponent(id)}` })}
+${handwritingHtml(a)}${noteBodyHtml(a, { known: (id) => ids.has(id), seeHref: (id) => `#note-${encodeURIComponent(id)}`, labels: set.labels })}
 </article>`;
     })
     .join('\n');

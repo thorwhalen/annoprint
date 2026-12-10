@@ -81,7 +81,7 @@ annoprint export annotations.json --format md                            # one s
 annoprint export annotations.json --format w3c                           # W3C Web Annotation JSON-LD
 ```
 
-The replica shows the pages with the marks drawn in ink, numbered in the margin, and the list beside (a bottom sheet on a phone); `#A7` opens one annotation; layers and categories toggle in its Layers sheet. Publish it where the person reads, privately, and give the link.
+The replica shows the pages with the marks drawn in ink, numbered in the margin, and the list beside (a bottom sheet on a phone); `#A7` opens one annotation; layers and categories toggle in its Layers sheet. For a long set, the set's `frontMatter` (`text`, and `groups` of `{title, text, ids}`) puts an introduction and "review these first" lists above the pages, and `labels` renames the "Agent's note" and "Questions" headings. Publish it where the person reads, privately, and give the link.
 
 Already have annotations written by hand in the `### A1 — title` / `**Anchor:**` (bold = the printed words) / `**OCR:**` / `**Commentary:**` shape (someone else's answer is `**Reply (by <name>; at <date>):**` followed by `> ` lines, never part of the commentary)? `annoprint import notes.md --pdf source.pdf --title "<doc>" --out annotations.json` turns them into a set in one step.
 
