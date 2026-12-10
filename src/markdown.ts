@@ -27,7 +27,7 @@ const FIELD = /^\*\*(Anchor|OCR|Commentary|Title|Mark|Page|Category|Questions?)\
 
 // The header's values escape `\`, `;` and `)`, so a name or a URL can hold them.
 const REPLY = /^\*\*Reply\s*\(((?:\\.|[^\\)])*)\)\s*:\*\*\s*(.*)$/i;
-const escapeValue = (s: string) => s.replace(/[\\;)]/g, '\\$&').replace(/\s*\n\s*/g, ' ');
+const escapeValue = (s: string) => oneLine(s.replace(/[\;)]/g, '\\$&'));
 
 /** `by`, `at` and `ref` from a reply header, or undefined when it does not say who and when. */
 function replyHeader(s: string): { by: string; at: string; ref?: string } | undefined {

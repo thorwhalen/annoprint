@@ -292,10 +292,11 @@ it('keeps commentary shaped like structure as commentary (#12)', () => {
   const broken = AnnotationSet.parse({
     ...set,
     annotations: set.annotations.map((a) =>
-      a.id === 'A1' ? { ...a, title: 'a\n### A7 — t', ocr: { raw: 'x\n---\ny' }, commentary: 'a\r### A9 — x\u2028---', targets: [{ page: 1, quote: { exact: 'q\n### A6 — z' } }] } : a,
+      a.id === 'A1' ? { ...a, title: 'a ### A7 — t', ocr: { raw: 'x ---\ry' }, replies: [{ by: 'Sam X', at: '2026', text: 'theirs' }], commentary: 'a\r### A9 — x\u2028---', targets: [{ page: 1, quote: { exact: 'q\n### A6 — z' } }] } : a,
     ),
   });
   const again = fromMarkdown(toMarkdown(broken));
   expect(again.map((a) => a.id)).toEqual(broken.annotations.map((a) => a.id));
   expect(again.find((a) => a.id === 'A1')!.commentary).toBe('a\n### A9 — x\n---');
+  expect(again.find((a) => a.id === 'A1')!.replies).toEqual([{ by: 'Sam X', at: '2026', text: 'theirs' }]);
 });
