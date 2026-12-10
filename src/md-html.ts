@@ -10,7 +10,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 // A relative URL has no colon before its first `/`, `?` or `#` (so no scheme), and has to look
 // like an address (`#A7`, `other.html`, `a/b`), so a bracketed aside stays text.
-const LINK = /\[([^\]]+)\]\((https?:[^)\s]+|(?!\/\/|\\|[^)\s/?#]*:)[^)\s]*[#./][^)\s]*)\)/g;
+const LINK = /\[([^\]]+)\]\((https?:[^)\s]+|(?![/\\]{2}|\\|[^)\s/?#]*:)[^)\s]*[#./][^)\s]*)\)/g;
 
 function inline(s: string): string {
   return esc(s)
