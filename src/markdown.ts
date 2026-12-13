@@ -46,7 +46,7 @@ function anchorBelow(lines: string[], i: number): boolean {
 
 // A quoted reading: `\"` and `\\` stand for a quote mark and a backslash inside it.
 const QUOTED_READING = /["“]((?:\\.|[^"”\\])+)["”]/g;
-const FIRST_READ = /\(first read as ["“]((?:\\.|[^"”\\])+)["”]\)\s*$/;
+const FIRST_READ = /\(first read as ["“]((?:\\.|[^"”\\])+)["”]\)[\s.,;]*$/;
 const escapeQuoted = (s: string) => s.replace(/[\\"“”]/g, '\\$&');
 const unescapeQuoted = (s: string) => s.replace(/\\(["“”\\])/g, '$1');
 const FIELD = /^\*\*(Anchor|OCR|Commentary|Title|Mark|Page|Category|Questions?)\s*:\*\*\s*(.*)$/i;
@@ -219,7 +219,7 @@ export function toMarkdown(set: AnnotationSet): string {
   // all) is refused here, not written lossy.
   const unreadable = set.annotations.map((a) => a.id).filter((id) => !idReadsBack(id));
   if (unreadable.length)
-    throw new Error(`these ids cannot be written as Markdown headings and read back: ${unreadable.map((id) => JSON.stringify(id)).join(', ')} (use letters, digits, . _ - and no spaces)`);
+    throw new Error(`these ids cannot be written as Markdown headings and read back: ${unreadable.map((id) => JSON.stringify(id)).join(', ')} (start with a letter, digit or _; then letters, digits, . _ -; no spaces)`);
   const blocks = [...set.annotations]
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
     .map((a) => {

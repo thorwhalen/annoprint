@@ -390,7 +390,7 @@ it('reads colon and long-dash separators without spaces, and refuses ids that wo
   expect(fromMarkdown('### intro—First\n**Anchor:** "**x**".')[0]!.id).toBe('intro');
   const { set } = anchorSet(draft, pdf);
   for (const id of ['A 1', 'A1:x', 'a/b', '-x']) {
-    expect(() => toMarkdown({ ...set, annotations: [{ ...set.annotations[0]!, id }] })).toThrow(/cannot be written as Markdown headings.*A|cannot be written/);
+    expect(() => toMarkdown({ ...set, annotations: [{ ...set.annotations[0]!, id }] })).toThrow(/cannot be written as Markdown headings/);
   }
   for (const id of ['A1', 'intro', 'note-1', 'é1', 'P1.3', 'A1-']) {
     expect(() => toMarkdown({ ...set, annotations: [{ ...set.annotations[0]!, id }] })).not.toThrow();
