@@ -159,9 +159,8 @@ export const AnnotationSet = z.looseObject({
   source: Source,
   capture: Capture.optional(),
   categories: z.array(Category).optional(),
-  // A hand-edited field of the wrong shape is dropped, not allowed to fail the whole set: the notes matter more.
-  frontMatter: FrontMatter.optional().catch(undefined),
-  labels: Labels.optional().catch(undefined),
+  frontMatter: FrontMatter.optional(),
+  labels: Labels.optional(),
   annotations: z.array(Annotation),
 });
 

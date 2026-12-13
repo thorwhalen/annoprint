@@ -339,19 +339,20 @@ it('links relative addresses and no other scheme (#13)', () => {
 // ---- review of #12 and #13 (#17) ----
 
 it('reads an annotation whose id has no digit, only when an Anchor line follows (#17)', () => {
-  const md = '### intro — A first note\n**Anchor:** page 1, "**share it**".\n\n---\n\n### note-1 — hyphenated\n**Anchor:** "**Why it**".\n\n### Overview - not an annotation\nsome prose\n';
+  const md = '### intro — A first note\n**Anchor:** page 1, "**share it**".\n\n---\n\n### note-1 — hyphenated\n**Anchor:** "**Why it**".\n\n### Overview - not an annotation\nsome prose\n\n## COVID-19 – impact\nprose\n\n### é1 — unicode\n**Anchor:** "**x**".\n';
   const out = fromMarkdown(md);
-  expect(out.map((a) => a.id)).toEqual(['intro', 'note-1']);
+  expect(out.map((a) => a.id)).toEqual(['intro', 'note-1', 'é1']);
+  expect(fromMarkdown('### A1- — t\n**Anchor:** "**x**".')[0]!.id).toBe('A1-');
 });
 
 it('writes the category and quote marks in the reading, and reads them back (#17)', () => {
   const { set } = anchorSet(draft, pdf);
-  const odd = { ...set, annotations: [{ ...set.annotations[0]!, category: 'question', ocr: { raw: 'say "why" \\ now', text: 'say "why 9"?' } }] };
+  const odd = { ...set, annotations: [{ ...set.annotations[0]!, category: 'question', ocr: { raw: 'say "why" \\ now', text: 'he said ”hi” “ok” (first read as “z”)' } }] };
   const md = toMarkdown(odd);
   expect(md).toContain('**Category:** question');
   const [back] = fromMarkdown(md);
   expect(back!.category).toBe('question');
-  expect(back!.ocr).toMatchObject({ raw: 'say "why" \\ now', text: 'say "why 9"?' });
+  expect(back!.ocr).toMatchObject({ raw: 'say "why" \\ now', text: 'he said ”hi” “ok” (first read as “z”)' });
 });
 
 it('matches links before emphasis, so no tag lands in an href or a code span (#17)', () => {
@@ -362,12 +363,16 @@ it('matches links before emphasis, so no tag lands in an href or a code span (#1
   expect(html).not.toMatch(/href="[^"]*<(em|strong)/);
 });
 
-it('drops a front matter or labels of the wrong shape instead of failing the set (#17)', () => {
+it('leaves a front matter or labels of the wrong shape out of the replica, and says so (#17)', async () => {
+  const { fillReplica } = await import('../src/replica');
   const { set } = anchorSet(draft, pdf);
-  const parsed = AnnotationSet.parse({ ...set, frontMatter: 'text', labels: { agentNote: 5 } });
-  expect(parsed.frontMatter).toBeUndefined();
-  expect(parsed.labels).toBeUndefined();
-  expect(parsed.annotations).toHaveLength(set.annotations.length);
+  const template = '<html><head><title>Annotations</title><script>/*DATA*//*PDF*/</script></head><body><!--FRONT--><main></main><!--NOTES--></body></html>';
+  const said: string[] = [];
+  const html = fillReplica(template, { ...set, frontMatter: 'text', labels: { agentNote: 5 } }, pdfBytes, { warn: (m) => said.push(m) });
+  expect(html).toContain('A1');
+  expect(said.map((m) => /set's (\w+)/.exec(m)![1]).sort()).toEqual(['frontMatter', 'labels']);
+  expect(() => fillReplica(template, { ...set, annotations: 'no' }, pdfBytes)).toThrow(); // anything else still fails
+  expect(AnnotationSet.safeParse({ ...set, frontMatter: 'text' }).success).toBe(false); // the schema stays strict
 });
 
 it('puts the front slot before the real <main, not one inside a script (#17)', async () => {

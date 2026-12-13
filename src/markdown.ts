@@ -22,11 +22,11 @@
  */
 import type { AnnotationInput, AnnotationSet, TargetInput } from './schema';
 
-// An id is a word with letters, digits, `.`, `_` and inner dashes (`A7`, `note-1`, `intro`). One with a digit is
-// taken as an annotation's at once; one without (`intro`) only when an Anchor line follows, so an ordinary
-// `### Overview - notes` heading in the same file is not made into an annotation.
-const HEADING = /^#{2,4}\s+([A-Za-z0-9][A-Za-z0-9._]*(?:-[A-Za-z0-9._]+)*)\s*[—–:-]\s*(.*)$/;
-const hasDigit = (id: string) => /\d/.test(id);
+// An id of the usual shape (`A7`, `Q12`, `P1.3`) opens an annotation at once. Any other word (`intro`,
+// `note-1`, `é1`) only when an Anchor line follows, so an ordinary `### COVID-19 - impact` heading in the
+// same file is not made into an annotation.
+const HEADING = /^#{2,4}\s+([A-Za-z]*\d+[A-Za-z0-9.-]*)\s*[—–:-]\s*(.*)$/;
+const OTHER_HEADING = /^#{2,4}\s+([\p{L}\p{N}_][\p{L}\p{N}._-]*)\s+[—–:-]\s*(.*)$/u;
 
 /** Whether the section that starts after line `i` has an Anchor field before the next heading or rule. */
 function anchorBelow(lines: string[], i: number): boolean {
@@ -39,8 +39,9 @@ function anchorBelow(lines: string[], i: number): boolean {
 
 // A quoted reading: `\"` and `\\` stand for a quote mark and a backslash inside it.
 const QUOTED_READING = /["“]((?:\\.|[^"”\\])+)["”]/g;
-const escapeQuoted = (s: string) => s.replace(/[\\"]/g, '\\$&');
-const unescapeQuoted = (s: string) => s.replace(/\\(["\\])/g, '$1');
+const FIRST_READ = /\(first read as ["“]((?:\\.|[^"”\\])+)["”]\)/;
+const escapeQuoted = (s: string) => s.replace(/[\\"“”]/g, '\\$&');
+const unescapeQuoted = (s: string) => s.replace(/\\(["“”\\])/g, '$1');
 const FIELD = /^\*\*(Anchor|OCR|Commentary|Title|Mark|Page|Category|Questions?)\s*:\*\*\s*(.*)$/i;
 
 // The header's values escape `\`, `;` and `)`, so a name or a URL can hold them.
@@ -140,7 +141,6 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
     const targets = anchorTargets(anchor, pg, cur.title);
     const ocrAll = (f.ocr ?? []).join(' ');
     // toMarkdown writes a corrected reading followed by `(first read as "…")`: that is the raw one.
-    const FIRST_READ = /\(first read as ["“]((?:\\.|[^"”\\])+)["”]\)/;
     const firstRead = FIRST_READ.exec(ocrAll);
     const ocrLine = ocrAll.replace(FIRST_READ, '');
     const ocrQuotes = [...ocrLine.matchAll(QUOTED_READING)].map((m) => unescapeQuoted(m[1]!).trim());
@@ -167,8 +167,8 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
   };
   const lines = md.split(/\r?\n/);
   for (const [at, line] of lines.entries()) {
-    const h = HEADING.exec(line);
-    if (h && (hasDigit(h[1]!) || anchorBelow(lines, at))) {
+    const h = HEADING.exec(line) ?? (OTHER_HEADING.test(line) && anchorBelow(lines, at) ? OTHER_HEADING.exec(line) : null);
+    if (h) {
       flush();
       cur = { id: h[1]!, title: h[2]!.trim(), fields: {}, field: '_rest', replies: [] };
       continue;
