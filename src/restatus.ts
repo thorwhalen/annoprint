@@ -84,24 +84,22 @@ export function restatus(set: unknown, answers: unknown, options: RestatusOption
     const { followup: _earlier, ...rest } = a; // what is left is stated afresh by each run that names the annotation
     const next: typeof a = { ...rest, category: m.status };
     if (m.followup && squash(m.followup)) next.followup = squash(m.followup);
-    else if (a.followup !== undefined && !mapping.has(a.id)) next.followup = a.followup;
     const text = m.reply?.trim();
     const by = m.by ?? defaultBy;
     // The same answer again adds nothing; a different one is a further reply, so none is overwritten.
     if (text) {
       const seen = (a.replies ?? []).some((r) => r.by === by && squash(r.text) === squash(text));
       if (!seen) next.replies = [...(a.replies ?? []), { by, at, text, ...(m.ref ? { ref: m.ref } : {}) } satisfies Reply];
-      else if (a.replies) next.replies = a.replies;
-    } else if (a.replies) next.replies = a.replies;
+    }
     return next;
   });
 
   // What is left: rebuilt from the annotations' own `followup`, so nothing is parsed back out of text.
   // The group is ours by its `restatus` key, not by its title: a group someone wrote by hand stays.
   const left = annotations.filter((a) => a.followup);
-  const groups = (parsed.frontMatter?.groups ?? []).filter((g) => !('restatus' in g));
+  const groups = (parsed.frontMatter?.groups ?? []).filter((g) => g.restatus !== true);
   if (left.length)
-    groups.push({ title: leftTitle, text: left.map((a) => `- ${a.id}: ${a.followup}`).join('\n'), ids: left.map((a) => a.id), restatus: true });
+    groups.push({ title: leftTitle, text: left.map((a) => `- \`${a.id}\`: ${a.followup}`).join('\n'), ids: left.map((a) => a.id), restatus: true });
   const { groups: _groups, ...otherFront } = parsed.frontMatter ?? {};
   const frontMatter = parsed.frontMatter || groups.length ? { ...otherFront, ...(groups.length ? { groups } : {}) } : undefined;
 

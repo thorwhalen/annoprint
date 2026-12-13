@@ -116,7 +116,7 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     case 'restatus': {
-      const cats = o.categories ? await readJson(o.categories) : undefined;
+      const cats = o.categories !== undefined ? await readJson(o.categories) : undefined;
       const r = op.restatus(await readJson(need(p[0], 'a set (JSON)')), await readJson(need(p[1], 'an answers file (JSON)')), {
         // A category list, or a set whose list is wanted.
         ...(cats ? { categories: categoryList(cats) } : {}),

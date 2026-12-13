@@ -31,7 +31,7 @@ it('sets the category, adds the answer as a reply, lists what is left and counts
   expect(c!.category).toBe('open'); // not in the mapping: kept
   expect(set.categories).toEqual(categories);
   expect(b!.followup).toBe('Name the owner');
-  expect(set.frontMatter!.groups).toEqual([{ title: 'What is left', text: `- ${ids[1]}: Name the owner`, ids: [ids[1]], restatus: true }]);
+  expect(set.frontMatter!.groups).toEqual([{ title: 'What is left', text: `- \`${ids[1]}\`: Name the owner`, ids: [ids[1]], restatus: true }]);
   expect(counts).toMatchObject({ answered: 1, partly: 1, open: ids.length - 2 });
   expect(mapped).toEqual([ids[0], ids[1]]);
   expect(unlisted).toEqual([]);
@@ -84,7 +84,7 @@ it('the CLI: restatus, then check, then replica (end to end)', () => {
   expect(JSON.parse(cli('check', join(dir, 'new.json'), '--pdf', pdf).stdout).ok).toBe(true);
   expect(cli('replica', join(dir, 'new.json'), '--pdf', pdf, '--out', join(dir, 'r.html')).status).toBe(0);
   expect(readFileSync(join(dir, 'r.html'), 'utf8')).toContain('Nine is when the team meets.');
-  // Without --out: the bare set on stdout, so `> new.json` works; the summary on stderr; 2 when a category is unlisted.
+  // Without --out: the bare set on stdout, so `> new.json` works; the summary on stderr, exit 0.
   const bare = cli('restatus', set, answers, '--categories', file('one.json', [{ id: 'answered', label: 'Answered' }]));
   expect(AnnotationSet.safeParse(JSON.parse(bare.stdout)).success).toBe(true);
   expect(bare.status).toBe(0); // reported, as `check` does, not a failure
@@ -104,7 +104,7 @@ it('leaves a hand-written group of the same title alone, drops lines of cleared 
   expect(restatus(none.set, { [ids[0]!]: { status: 'answered' } }, opts).set.frontMatter).toEqual({});
 });
 
-it('treats the same answer as the same despite whitespace, and refuses a --categories that is no list', () => {
+it('treats the same answer as the same despite whitespace', () => {
   const once = restatus(all(base), { [ids[0]!]: { status: 'answered', reply: 'Nine  is\nwhen.' } }, opts).set;
   const twice = restatus(once, { [ids[0]!]: { status: 'answered', reply: ' Nine is when. ' } }, opts).set;
   expect(twice.annotations[0]!.replies).toHaveLength(1);
