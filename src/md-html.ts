@@ -12,12 +12,20 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 // like an address (`#A7`, `other.html`, `a/b`), so a bracketed aside stays text.
 const LINK = /\[([^\]]+)\]\((https?:[^)\s]+|(?![/\\]{2}|\\|[^)\s/?#]*:)[^)\s]*[#./][^)\s]*)\)/g;
 
+const emphasis = (s: string) => s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>');
+
+/**
+ * Code spans and links first, set aside while bold and italic are applied to the rest: a `*` in a URL
+ * or inside code is never emphasis, so no tag ends up inside an href or a code span.
+ */
 function inline(s: string): string {
-  return esc(s)
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
-    .replace(LINK, (_m, t: string, u: string) => `<a href="${u}"${u.startsWith('#') ? '' : ' target="_blank" rel="noopener"'}>${t}</a>`);
+  const kept: string[] = [];
+  const keep = (html: string) => `\u0000${kept.push(html) - 1}\u0000`;
+  const restore = (t: string): string => t.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => restore(kept[Number(i)]!));
+  let t = esc(s.replace(/\u0000/g, ''));
+  t = t.replace(/`([^`]+)`/g, (_m, c: string) => keep(`<code>${c}</code>`));
+  t = t.replace(LINK, (_m, text: string, u: string) => keep(`<a href="${u}"${u.startsWith('#') ? '' : ' target="_blank" rel="noopener"'}>${emphasis(text)}</a>`));
+  return restore(emphasis(t));
 }
 
 const OPEN = /^\s*:::\s*details(?:\s+(.*?))?\s*$/;

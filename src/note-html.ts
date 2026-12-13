@@ -104,7 +104,8 @@ export function frontMatterHtml(set: AnnotationSet): string {
   const item = (id: string) => {
     const a = byId.get(id);
     if (!a) return `<li><span class="muted">${esc(id)} (not in this set)</span></li>`;
-    return `<li><a href="#${encodeURIComponent(id)}">${esc(id)}</a>${label(a) === id ? '' : ` ${esc(label(a))}`}</li>`;
+    // `#note-<id>` is an element of the written-out notes, so the link works printed and without script; the script reads it too.
+    return `<li><a href="#note-${encodeURIComponent(id)}">${esc(id)}</a>${label(a) === id ? '' : ` ${esc(label(a))}`}</li>`;
   };
   const markdown = (md: string | undefined) => (md ? `<div class="commentary">${renderMarkdown(md)}</div>` : '');
   const groups = (front.groups ?? []).map((g) => `<h2>${esc(g.title)}</h2>${markdown(g.text)}${g.ids?.length ? `<ul>${g.ids.map(item).join('')}</ul>` : ''}`);
