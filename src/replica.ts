@@ -12,6 +12,13 @@ import { AnnotationSet } from './schema';
 /** JSON safe inside a <script> element. */
 const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c').split('\u2028').join('\\u2028').split('\u2029').join('\\u2029');
 
+/** Where the first `<main` tag is, ignoring any inside a `<script>` element (a string of markup in code); -1 for none. */
+function mainOutsideScripts(html: string): number {
+  const scripts = [...html.matchAll(/<script\b[^>]*>[\s\S]*?<\/script>/gi)].map((m) => [m.index!, m.index! + m[0].length] as const);
+  for (const m of html.matchAll(/<main\b/gi)) if (!scripts.some(([from, to]) => m.index! > from && m.index! < to)) return m.index!;
+  return -1;
+}
+
 /** Base64 of bytes, in chunks (no Buffer: this runs in browsers too). */
 function base64(bytes: Uint8Array): string {
   let bin = '';
@@ -37,7 +44,7 @@ export function fillReplica(template: string, set: unknown, pdf: Uint8Array, { n
   // A template made before the slot existed still gets the notes, at the end of its body.
   const end = template.lastIndexOf('</body>');
   if (!template.includes('<!--NOTES-->') && end >= 0) template = `${template.slice(0, end)}<!--NOTES-->${template.slice(end)}`;
-  const start = template.indexOf('<main');
+  const start = mainOutsideScripts(template);
   if (!template.includes('<!--FRONT-->') && start >= 0) template = `${template.slice(0, start)}<!--FRONT-->${template.slice(start)}`;
   const slots: Record<string, () => string> = {
     '<!--FRONT-->': () => frontMatterHtml(parsed),

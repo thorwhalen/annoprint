@@ -317,7 +317,7 @@ it('opens with front matter and uses the set\'s own headings (#13)', async () =>
   expect(html.indexOf(front)).toBeLessThan(html.indexOf('<main'));
   expect(front).toContain('href="other.html#A11"');
   expect(front).toContain('First &lt;this&gt;');
-  expect(front).toContain('<a href="#A1">A1</a>');
+  expect(front).toContain('<a href="#note-A1">A1</a>');
   expect(front).toContain('Z9 (not in this set)');
   expect(front).toContain('Wording');
   const notes = staticNotesHtml(own);
@@ -334,4 +334,48 @@ it('links relative addresses and no other scheme (#13)', () => {
     expect(renderMarkdown(`[a](${bad})`)).not.toContain('<a ');
   }
   expect(renderMarkdown('[a](aside)')).not.toContain('<a ');
+});
+
+// ---- review of #12 and #13 (#17) ----
+
+it('reads an annotation whose id has no digit, only when an Anchor line follows (#17)', () => {
+  const md = '### intro — A first note\n**Anchor:** page 1, "**share it**".\n\n---\n\n### note-1 — hyphenated\n**Anchor:** "**Why it**".\n\n### Overview - not an annotation\nsome prose\n';
+  const out = fromMarkdown(md);
+  expect(out.map((a) => a.id)).toEqual(['intro', 'note-1']);
+});
+
+it('writes the category and quote marks in the reading, and reads them back (#17)', () => {
+  const { set } = anchorSet(draft, pdf);
+  const odd = { ...set, annotations: [{ ...set.annotations[0]!, category: 'question', ocr: { raw: 'say "why" \\ now', text: 'say "why 9"?' } }] };
+  const md = toMarkdown(odd);
+  expect(md).toContain('**Category:** question');
+  const [back] = fromMarkdown(md);
+  expect(back!.category).toBe('question');
+  expect(back!.ocr).toMatchObject({ raw: 'say "why" \\ now', text: 'say "why 9"?' });
+});
+
+it('matches links before emphasis, so no tag lands in an href or a code span (#17)', () => {
+  const html = renderMarkdown('[a *b*](https://x.example/a*b*c_d) and `[x](y#z)` and *it*');
+  expect(html).toContain('<a href="https://x.example/a*b*c_d" target="_blank" rel="noopener">a <em>b</em></a>');
+  expect(html).toContain('<code>[x](y#z)</code>');
+  expect(html).toContain('<em>it</em>');
+  expect(html).not.toMatch(/href="[^"]*<(em|strong)/);
+});
+
+it('drops a front matter or labels of the wrong shape instead of failing the set (#17)', () => {
+  const { set } = anchorSet(draft, pdf);
+  const parsed = AnnotationSet.parse({ ...set, frontMatter: 'text', labels: { agentNote: 5 } });
+  expect(parsed.frontMatter).toBeUndefined();
+  expect(parsed.labels).toBeUndefined();
+  expect(parsed.annotations).toHaveLength(set.annotations.length);
+});
+
+it('puts the front slot before the real <main, not one inside a script (#17)', async () => {
+  const { fillReplica } = await import('../src/replica');
+  const { set } = anchorSet(draft, pdf);
+  const own = { ...set, frontMatter: { text: 'Hello front' } };
+  const template = '<html><head><title>Annotations</title><script>const t = "<main>";/*DATA*//*PDF*/</script></head><body><main></main></body></html>';
+  const html = fillReplica(template, own, pdfBytes);
+  expect(html.indexOf('<section class="front"')).toBeGreaterThan(html.indexOf('</script>'));
+  expect(html.indexOf('<section class="front"')).toBeLessThan(html.indexOf('<main></main>'));
 });

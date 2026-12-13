@@ -22,7 +22,25 @@
  */
 import type { AnnotationInput, AnnotationSet, TargetInput } from './schema';
 
-const HEADING = /^#{2,4}\s+([A-Za-z]*\d+[A-Za-z0-9.-]*)\s*[—–:-]\s*(.*)$/;
+// An id is a word with letters, digits, `.`, `_` and inner dashes (`A7`, `note-1`, `intro`). One with a digit is
+// taken as an annotation's at once; one without (`intro`) only when an Anchor line follows, so an ordinary
+// `### Overview - notes` heading in the same file is not made into an annotation.
+const HEADING = /^#{2,4}\s+([A-Za-z0-9][A-Za-z0-9._]*(?:-[A-Za-z0-9._]+)*)\s*[—–:-]\s*(.*)$/;
+const hasDigit = (id: string) => /\d/.test(id);
+
+/** Whether the section that starts after line `i` has an Anchor field before the next heading or rule. */
+function anchorBelow(lines: string[], i: number): boolean {
+  for (let j = i + 1; j < lines.length; j++) {
+    if (SEPARATOR.test(lines[j]!) || ANY_HEADING.test(lines[j]!)) return false;
+    if (/^\*\*Anchor\s*:\*\*/i.test(lines[j]!)) return true;
+  }
+  return false;
+}
+
+// A quoted reading: `\"` and `\\` stand for a quote mark and a backslash inside it.
+const QUOTED_READING = /["“]((?:\\.|[^"”\\])+)["”]/g;
+const escapeQuoted = (s: string) => s.replace(/[\\"]/g, '\\$&');
+const unescapeQuoted = (s: string) => s.replace(/\\(["\\])/g, '$1');
 const FIELD = /^\*\*(Anchor|OCR|Commentary|Title|Mark|Page|Category|Questions?)\s*:\*\*\s*(.*)$/i;
 
 // The header's values escape `\`, `;` and `)`, so a name or a URL can hold them.
@@ -122,11 +140,12 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
     const targets = anchorTargets(anchor, pg, cur.title);
     const ocrAll = (f.ocr ?? []).join(' ');
     // toMarkdown writes a corrected reading followed by `(first read as "…")`: that is the raw one.
-    const firstRead = /\(first read as ["“]([^"”]+)["”]\)/.exec(ocrAll);
-    const ocrLine = ocrAll.replace(/\(first read as [^)]*\)/, '');
-    const ocrQuotes = [...ocrLine.matchAll(/["“]([^"”]+)["”]/g)].map((m) => m[1]!.trim());
+    const FIRST_READ = /\(first read as ["“]((?:\\.|[^"”\\])+)["”]\)/;
+    const firstRead = FIRST_READ.exec(ocrAll);
+    const ocrLine = ocrAll.replace(FIRST_READ, '');
+    const ocrQuotes = [...ocrLine.matchAll(QUOTED_READING)].map((m) => unescapeQuoted(m[1]!).trim());
     const read = ocrQuotes.length ? ocrQuotes.join('; ') : unquote(ocrLine);
-    const raw = firstRead ? firstRead[1]!.trim() : read;
+    const raw = firstRead ? unescapeQuoted(firstRead[1]!).trim() : read;
     const commentary = [...(f.commentary ?? []), ...(f._rest ?? [])].join('\n').trim();
     const questions = (f.questions ?? f.question ?? []).join('\n').split('\n').map((s) => s.replace(/^[-*]\s*/, '').trim()).filter(Boolean);
     const mark = (f.mark ?? [])[0]?.trim();
@@ -146,9 +165,10 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
     } as AnnotationInput);
     cur = undefined;
   };
-  for (const line of md.split(/\r?\n/)) {
+  const lines = md.split(/\r?\n/);
+  for (const [at, line] of lines.entries()) {
     const h = HEADING.exec(line);
-    if (h) {
+    if (h && (hasDigit(h[1]!) || anchorBelow(lines, at))) {
       flush();
       cur = { id: h[1]!, title: h[2]!.trim(), fields: {}, field: '_rest', replies: [] };
       continue;
@@ -201,8 +221,9 @@ export function toMarkdown(set: AnnotationSet): string {
         })
         .join('; ');
       const lines = [`### ${a.id} — ${oneLine(a.title ?? a.ocr?.text ?? a.ocr?.raw ?? '')}`.trimEnd(), oneLine(`**Anchor:** ${anchors}.`)];
-      if (a.ocr) lines.push(oneLine(`**OCR:** "${a.ocr.text ?? a.ocr.raw}"${a.ocr.text && a.ocr.text !== a.ocr.raw ? ` (first read as "${a.ocr.raw}")` : ''}`));
+      if (a.ocr) lines.push(oneLine(`**OCR:** "${escapeQuoted(a.ocr.text ?? a.ocr.raw)}"${a.ocr.text && a.ocr.text !== a.ocr.raw ? ` (first read as "${escapeQuoted(a.ocr.raw)}")` : ''}`));
       if (a.mark !== 'other') lines.push(`**Mark:** ${a.mark}`);
+      if (a.category) lines.push(`**Category:** ${oneLine(a.category)}`);
       if (a.commentary) lines.push(`**Commentary:** ${escapeText(a.commentary)}`);
       for (const r of a.replies ?? []) {
         const head = `by ${escapeValue(r.by)}; at ${escapeValue(r.at)}${r.ref ? `; ref ${escapeValue(r.ref)}` : ''}`;
