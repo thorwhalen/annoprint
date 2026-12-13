@@ -102,6 +102,7 @@ export function checkSet(input: unknown, pdf?: PdfText): { ok: boolean; problems
     if (!a.title) warnings.push({ annotation: a.id, target: -1, reason: 'no-title', message: 'no title: the replica will show the handwriting instead' });
     for (const s of a.see ?? []) if (!set.annotations.some((b) => b.id === s)) warnings.push({ annotation: a.id, target: -1, reason: 'bad-see', message: `see: ${s} is not in this set` });
     if (a.category && !set.categories?.some((c) => c.id === a.category)) warnings.push({ annotation: a.id, target: -1, reason: 'bad-category', message: `category ${a.category} is not in categories` });
+    if (a.shape && !set.shapes?.some((k) => k.id === a.shape)) warnings.push({ annotation: a.id, target: -1, reason: 'bad-shape', message: `shape ${a.shape} is not in shapes` });
     a.targets.forEach((t, j) => {
       if (!t.quote && !t.box) problems.push({ annotation: a.id, target: j, reason: 'empty-target', message: 'a target needs a quote or a box' });
       if (!pdf || !t.quote) return;

@@ -317,7 +317,7 @@ it('opens with front matter and uses the set\'s own headings (#13)', async () =>
   expect(html.indexOf(front)).toBeLessThan(html.indexOf('<main'));
   expect(front).toContain('href="other.html#A11"');
   expect(front).toContain('First &lt;this&gt;');
-  expect(front).toContain('<a href="#A1">A1</a>');
+  expect(front).toContain('<a href="#note-A1">A1</a>');
   expect(front).toContain('Z9 (not in this set)');
   expect(front).toContain('Wording');
   const notes = staticNotesHtml(own);
@@ -359,4 +359,71 @@ it('draws a shape beside the colour when the set has shapes, and nothing when it
   const plain = staticNotesHtml(AnnotationSet.parse({ ...set, annotations: set.annotations.map((a) => ({ ...a, shape: 'check' })) }));
   expect(plain).not.toContain('class="shape"');
   expect(AnnotationSet.safeParse({ ...set, shapes: [{ id: 'x', label: 'X', shape: 'star' }] }).success).toBe(false);
+});
+
+// ---- review of #12 and #13 (#17) ----
+
+it('reads an annotation whose id has no digit, only when an Anchor line follows (#17)', () => {
+  const md = '### intro — A first note\n**Anchor:** page 1, "**share it**".\n\n---\n\n### note-1 — hyphenated\n**Anchor:** "**Why it**".\n\n### Overview - not an annotation\nsome prose\n\n## COVID-19 – impact\nprose\n\n### é1 — unicode\n**Anchor:** "**x**".\n';
+  const out = fromMarkdown(md);
+  expect(out.map((a) => a.id)).toEqual(['intro', 'note-1', 'é1']);
+  expect(fromMarkdown('### A1- — t\n**Anchor:** "**x**".')[0]!.id).toBe('A1-');
+});
+
+it('writes the category and quote marks in the reading, and reads them back (#17)', () => {
+  const { set } = anchorSet(draft, pdf);
+  const odd = { ...set, annotations: [{ ...set.annotations[0]!, category: 'question', ocr: { raw: 'say "why" \\ now', text: 'he said ”hi” “ok” (first read as “z”)' } }] };
+  const md = toMarkdown(odd);
+  expect(md).toContain('**Category:** question');
+  const [back] = fromMarkdown(md);
+  expect(back!.category).toBe('question');
+  expect(back!.ocr).toMatchObject({ raw: 'say "why" \\ now', text: 'he said ”hi” “ok” (first read as “z”)' });
+});
+
+it('matches links before emphasis, so no tag lands in an href or a code span (#17)', () => {
+  const html = renderMarkdown('[a *b*](https://x.example/a*b*c_d) and `[x](y#z)` and *it*');
+  expect(html).toContain('<a href="https://x.example/a*b*c_d" target="_blank" rel="noopener">a <em>b</em></a>');
+  expect(html).toContain('<code>[x](y#z)</code>');
+  expect(html).toContain('<em>it</em>');
+  expect(html).not.toMatch(/href="[^"]*<(em|strong)/);
+});
+
+it('leaves a front matter or labels of the wrong shape out of the replica, and says so (#17)', async () => {
+  const { fillReplica } = await import('../src/replica');
+  const { set } = anchorSet(draft, pdf);
+  const template = '<html><head><title>Annotations</title><script>/*DATA*//*PDF*/</script></head><body><!--FRONT--><main></main><!--NOTES--></body></html>';
+  const said: string[] = [];
+  const html = fillReplica(template, { ...set, frontMatter: 'text', labels: { agentNote: 5 } }, pdfBytes, { warn: (m) => said.push(m) });
+  expect(html).toContain('A1');
+  expect(said.map((m) => /set's (\w+)/.exec(m)![1]).sort()).toEqual(['frontMatter', 'labels']);
+  expect(() => fillReplica(template, { ...set, annotations: 'no' }, pdfBytes)).toThrow(); // anything else still fails
+  expect(AnnotationSet.safeParse({ ...set, frontMatter: 'text' }).success).toBe(false); // the schema stays strict
+});
+
+it('puts the front slot before the real <main, not one inside a script (#17)', async () => {
+  const { fillReplica } = await import('../src/replica');
+  const { set } = anchorSet(draft, pdf);
+  const own = { ...set, frontMatter: { text: 'Hello front' } };
+  const template = '<html><head><title>Annotations</title><script>const t = "<main>";/*DATA*//*PDF*/</script></head><body><main></main></body></html>';
+  const html = fillReplica(template, own, pdfBytes);
+  expect(html.indexOf('<section class="front"')).toBeGreaterThan(html.indexOf('</script>'));
+  expect(html.indexOf('<section class="front"')).toBeLessThan(html.indexOf('<main></main>'));
+});
+
+it('reads colon and long-dash separators without spaces, and refuses ids that would not read back (#17)', () => {
+  expect(fromMarkdown('### intro: First\n**Anchor:** "**x**".')[0]).toMatchObject({ id: 'intro', title: 'First' });
+  expect(fromMarkdown('### intro—First\n**Anchor:** "**x**".')[0]!.id).toBe('intro');
+  const { set } = anchorSet(draft, pdf);
+  for (const id of ['A 1', 'A1:x', 'a/b', '-x']) {
+    expect(() => toMarkdown({ ...set, annotations: [{ ...set.annotations[0]!, id }] })).toThrow(/cannot be written as Markdown headings/);
+  }
+  for (const id of ['A1', 'intro', 'note-1', 'é1', 'P1.3', 'A1-']) {
+    expect(() => toMarkdown({ ...set, annotations: [{ ...set.annotations[0]!, id }] })).not.toThrow();
+  }
+});
+
+it('warns about a shape id the set does not define (#18)', () => {
+  const { set } = anchorSet(draft, pdf);
+  const r = checkSet({ ...set, shapes: [], annotations: set.annotations.map((a, i) => (i ? a : { ...a, shape: 'nope' })) }, pdf);
+  expect(r.warnings.some((w) => w.reason === 'bad-shape')).toBe(true);
 });

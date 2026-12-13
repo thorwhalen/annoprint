@@ -103,6 +103,7 @@ export const Annotation = z.looseObject({
   status: z.enum(['draft', 'to-confirm', 'confirmed']).default('draft').describe('draft: read, not yet discussed; to-confirm: holds an interpretation the person has not confirmed; confirmed.'),
   category: z.string().optional().describe('An id from the set\'s `categories` (drives highlight colour).'),
   shape: z.string().optional().describe('An id from the set\'s `shapes` (drives the shape drawn in the chip): a second key beside the colour.'),
+  followup: z.string().optional().describe('What is left to do about it (set by `restatus`); listed in the front matter.'),
   replies: z.array(Reply).optional().describe('Answers from others, oldest first.'),
   questions: z.array(z.string()).optional(),
   related: z.array(Related).optional(),

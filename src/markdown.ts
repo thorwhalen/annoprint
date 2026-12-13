@@ -22,7 +22,33 @@
  */
 import type { AnnotationInput, AnnotationSet, TargetInput } from './schema';
 
+// An id of the usual shape (a letter prefix, then digits: `A7`, `Q12`, `P1.3`, and so also a numbered heading such as `### 2.1 - Methods`) opens an annotation at once. Any other word (`intro`,
+// `note-1`, `é1`) only when an Anchor line follows, so an ordinary `### COVID-19 - impact` heading in the
+// same file is not made into an annotation.
 const HEADING = /^#{2,4}\s+([A-Za-z]*\d+[A-Za-z0-9.-]*)\s*[—–:-]\s*(.*)$/;
+// A dash is also an id character, so after the id it needs a space; the long dashes and the colon do not.
+const OTHER_HEADING = /^#{2,4}\s+([\p{L}\p{M}\p{N}_][\p{L}\p{M}\p{N}._-]*)(?:\s*[—–:]|\s+-)\s*(.*)$/u;
+
+/** Whether a heading written for `id` reads back as `id` (what `toMarkdown` relies on). */
+const idReadsBack = (id: string) => {
+  const line = `### ${id} — t`;
+  return (HEADING.exec(line) ?? OTHER_HEADING.exec(line))?.[1] === id;
+};
+
+/** Whether the section that starts after line `i` has an Anchor field before the next heading or rule. */
+function anchorBelow(lines: string[], i: number): boolean {
+  for (let j = i + 1; j < lines.length; j++) {
+    if (SEPARATOR.test(lines[j]!) || ANY_HEADING.test(lines[j]!)) return false;
+    if (/^\*\*Anchor\s*:\*\*/i.test(lines[j]!)) return true;
+  }
+  return false;
+}
+
+// A quoted reading: `\"` and `\\` stand for a quote mark and a backslash inside it.
+const QUOTED_READING = /["“]((?:\\.|[^"”\\])+)["”]/g;
+const FIRST_READ = /\(first read as ["“]((?:\\.|[^"”\\])+)["”]\)[\s.,;]*$/;
+const escapeQuoted = (s: string) => s.replace(/[\\"“”]/g, '\\$&');
+const unescapeQuoted = (s: string) => s.replace(/\\(["“”\\])/g, '$1');
 const FIELD = /^\*\*(Anchor|OCR|Commentary|Title|Mark|Page|Category|Questions?)\s*:\*\*\s*(.*)$/i;
 
 // The header's values escape `\`, `;` and `)`, so a name or a URL can hold them.
@@ -122,11 +148,11 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
     const targets = anchorTargets(anchor, pg, cur.title);
     const ocrAll = (f.ocr ?? []).join(' ');
     // toMarkdown writes a corrected reading followed by `(first read as "…")`: that is the raw one.
-    const firstRead = /\(first read as ["“]([^"”]+)["”]\)/.exec(ocrAll);
-    const ocrLine = ocrAll.replace(/\(first read as [^)]*\)/, '');
-    const ocrQuotes = [...ocrLine.matchAll(/["“]([^"”]+)["”]/g)].map((m) => m[1]!.trim());
+    const firstRead = FIRST_READ.exec(ocrAll);
+    const ocrLine = ocrAll.replace(FIRST_READ, '');
+    const ocrQuotes = [...ocrLine.matchAll(QUOTED_READING)].map((m) => unescapeQuoted(m[1]!).trim());
     const read = ocrQuotes.length ? ocrQuotes.join('; ') : unquote(ocrLine);
-    const raw = firstRead ? firstRead[1]!.trim() : read;
+    const raw = firstRead ? unescapeQuoted(firstRead[1]!).trim() : read;
     const commentary = [...(f.commentary ?? []), ...(f._rest ?? [])].join('\n').trim();
     const questions = (f.questions ?? f.question ?? []).join('\n').split('\n').map((s) => s.replace(/^[-*]\s*/, '').trim()).filter(Boolean);
     const mark = (f.mark ?? [])[0]?.trim();
@@ -146,8 +172,9 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
     } as AnnotationInput);
     cur = undefined;
   };
-  for (const line of md.split(/\r?\n/)) {
-    const h = HEADING.exec(line);
+  const lines = md.split(/\r?\n/);
+  for (const [at, line] of lines.entries()) {
+    const h = HEADING.exec(line) ?? (OTHER_HEADING.test(line) && anchorBelow(lines, at) ? OTHER_HEADING.exec(line) : null);
     if (h) {
       flush();
       cur = { id: h[1]!, title: h[2]!.trim(), fields: {}, field: '_rest', replies: [] };
@@ -188,6 +215,11 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
 
 /** Write a set as Markdown sections, one per annotation, in reading order. */
 export function toMarkdown(set: AnnotationSet): string {
+  // A heading is how reading finds an annotation: an id that would come back as another one (or not at
+  // all) is refused here, not written lossy.
+  const unreadable = set.annotations.map((a) => a.id).filter((id) => !idReadsBack(id));
+  if (unreadable.length)
+    throw new Error(`these ids cannot be written as Markdown headings and read back: ${unreadable.map((id) => JSON.stringify(id)).join(', ')} (start with a letter, digit or _; then letters, digits, . _ -; no spaces)`);
   const blocks = [...set.annotations]
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
     .map((a) => {
@@ -201,8 +233,9 @@ export function toMarkdown(set: AnnotationSet): string {
         })
         .join('; ');
       const lines = [`### ${a.id} — ${oneLine(a.title ?? a.ocr?.text ?? a.ocr?.raw ?? '')}`.trimEnd(), oneLine(`**Anchor:** ${anchors}.`)];
-      if (a.ocr) lines.push(oneLine(`**OCR:** "${a.ocr.text ?? a.ocr.raw}"${a.ocr.text && a.ocr.text !== a.ocr.raw ? ` (first read as "${a.ocr.raw}")` : ''}`));
+      if (a.ocr) lines.push(oneLine(`**OCR:** "${escapeQuoted(a.ocr.text ?? a.ocr.raw)}"${a.ocr.text && a.ocr.text !== a.ocr.raw ? ` (first read as "${escapeQuoted(a.ocr.raw)}")` : ''}`));
       if (a.mark !== 'other') lines.push(`**Mark:** ${a.mark}`);
+      if (a.category) lines.push(`**Category:** ${oneLine(a.category)}`);
       if (a.commentary) lines.push(`**Commentary:** ${escapeText(a.commentary)}`);
       for (const r of a.replies ?? []) {
         const head = `by ${escapeValue(r.by)}; at ${escapeValue(r.at)}${r.ref ? `; ref ${escapeValue(r.ref)}` : ''}`;

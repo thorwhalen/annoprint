@@ -206,7 +206,7 @@ function placeChips(chips: Chip[]) {
       n.dataset.id = c.a.id;
       n.innerHTML = glyphHtml(glyphOf(c.a)) + esc(c.a.id);
       n.style.setProperty('--c', colorOf(c.a));
-      n.setAttribute('aria-label', `${c.a.id}: ${label(c.a)}`);
+      n.setAttribute('aria-label', `${c.a.id}: ${label(c.a)}${shapeOf(c.a) ? ` (${shapeOf(c.a)!.label})` : ''}`);
       n.style.top = pct(y / H); // a fraction of the page, so a chip stays by its mark when print resizes it
       n.style[right ? 'right' : 'left'] = 'var(--chip-out)';
       n.addEventListener('click', () => open(c.a.id));

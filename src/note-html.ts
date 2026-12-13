@@ -31,7 +31,7 @@ export const SHAPE_GLYPHS: Record<string, string> = { circle: '‚óè', diamond: '‚
 
 /** Shape key of a set: each value with its glyph, and the glyph of an annotation. */
 export function shapeLook(set: Pick<AnnotationSet, 'shapes'>) {
-  const shapes = new Map((set.shapes ?? []).filter((k) => SHAPE_GLYPHS[k.shape]).map((k) => [k.id, { ...k, glyph: SHAPE_GLYPHS[k.shape]! }]));
+  const shapes = new Map((set.shapes ?? []).filter((k) => Object.hasOwn(SHAPE_GLYPHS, k.shape)).map((k) => [k.id, { ...k, glyph: SHAPE_GLYPHS[k.shape]! }]));
   const of = (a: Annotation) => (a.shape ? shapes.get(a.shape) : undefined);
   /** The glyph as a prefix for a chip ('' when the annotation has none). It is decoration: the label names it. */
   const glyphOf = (a: Annotation) => of(a)?.glyph ?? '';
@@ -119,7 +119,8 @@ export function frontMatterHtml(set: AnnotationSet): string {
   const item = (id: string) => {
     const a = byId.get(id);
     if (!a) return `<li><span class="muted">${esc(id)} (not in this set)</span></li>`;
-    return `<li><a href="#${encodeURIComponent(id)}">${esc(id)}</a>${label(a) === id ? '' : ` ${esc(label(a))}`}</li>`;
+    // `#note-<id>` is an element of the written-out notes, so the link works printed and without script; the script reads it too.
+    return `<li><a href="#note-${encodeURIComponent(id)}">${esc(id)}</a>${label(a) === id ? '' : ` ${esc(label(a))}`}</li>`;
   };
   const markdown = (md: string | undefined) => (md ? `<div class="commentary">${renderMarkdown(md)}</div>` : '');
   const groups = (front.groups ?? []).map((g) => `<h2>${esc(g.title)}</h2>${markdown(g.text)}${g.ids?.length ? `<ul>${g.ids.map(item).join('')}</ul>` : ''}`);
