@@ -5,28 +5,34 @@
  * its new status (a category of the set), show the answer under the note, and list what is left.
  * Pure: a set and a mapping in, a new set and the counts out; the CLI and any other surface only
  * read and write the files.
+ *
+ * The answer is a `Reply` (the schema's place for words that are not the annotator's), so it is
+ * shown under the commentary with its author and date, and written to Markdown and W3C like any
+ * reply. Running again with the same answer adds nothing.
  */
 import { z } from 'zod';
-import { AnnotationSet, Category } from './schema';
+import { AnnotationSet, Category, type Reply } from './schema';
 
 /** One annotation's new state: its category id, the answer, and what is still open. */
-export const Answer = z
-  .looseObject({
-    status: z.string().min(1).describe("A category id of the set (its colour): 'answered', 'open', ..."),
-    reply: z.string().optional().describe('Markdown: the answer, appended to the commentary.'),
+export const RestatusAnswer = z
+  .strictObject({
+    status: z.string().min(1).describe("A category id of the set (it sets the colour): 'answered', 'open', ..."),
+    reply: z.string().optional().describe('Markdown: the answer, added to the annotation as a reply.'),
     followup: z.string().optional().describe('What is left to do about it: listed in the front matter.'),
+    by: z.string().min(1).optional().describe("Who answered, when not the options' `by`."),
+    ref: z.string().optional().describe('Where the answer was given (a URL or an id), as a reply\'s `ref`.'),
   })
   .describe('What restatus does to one annotation.');
-export type Answer = z.infer<typeof Answer>;
-
-export const Answers = z.record(z.string(), Answer).describe('Annotation id to its new state.');
+export type RestatusAnswer = z.infer<typeof RestatusAnswer>;
 
 export interface RestatusOptions {
   /** The category list to use (and to store on the set); default: the set's own. */
   categories?: Category[];
-  /** The bold line that opens the answer in the commentary. */
-  heading?: string;
-  /** The title of the front-matter group that lists the follow-ups. */
+  /** Who answers, for a reply that does not say. */
+  by?: string;
+  /** When they answered (ISO 8601); default today. */
+  at?: string;
+  /** The title of the front-matter group that lists what is left. */
   leftTitle?: string;
 }
 
@@ -34,64 +40,73 @@ export interface RestatusResult {
   set: AnnotationSet;
   /** Annotations per category id (`''` for none), after the change. */
   counts: Record<string, number>;
-  /** Ids whose status or answer was written. */
+  /** Ids whose status was written. */
   changed: string[];
   /** Ids of annotations, mapped or not, whose category is not in the category list (it draws in no colour). */
   unlisted: string[];
 }
 
-/** The commentary with the answer under `heading`, replacing an earlier answer under the same heading. */
-function withAnswer(commentary: string | undefined, heading: string, reply: string): string {
-  const mark = `**${heading}**`;
-  const text = commentary ?? '';
-  const at = text.startsWith(mark + '\n') ? 0 : text.lastIndexOf('\n\n' + mark + '\n');
-  const kept = (at < 0 ? text : text.slice(0, at)).trimEnd();
-  return (kept ? kept + '\n\n' : '') + `${mark}\n\n${reply.trim()}`;
-}
+const Categories = z
+  .array(Category)
+  .refine((cs) => new Set(cs.map((c) => c.id)).size === cs.length, { message: 'category ids must be unique' });
+
+/** The line a follow-up takes in the "What is left" list, which later runs read back by id. */
+const leftLine = (id: string, text: string) => `- **${id}**: ${text.replace(/\s+/g, ' ').trim()}`;
+const LEFT_LINE = /^- \*\*(.+?)\*\*: (.*)$/;
 
 /**
- * A new set with each mapped annotation's `category` set and its reply appended to its commentary.
- * Ids missing from the mapping keep their status. `unlisted` names annotations left with a category the list lacks. Throws, changing nothing, when an id is not in
- * the set or a status is not in the category list.
+ * A new set with each mapped annotation's `category` set and its reply added. Ids missing from the
+ * mapping keep their status. Throws, changing nothing, when an id is not in the set or a status is
+ * not in the category list; `unlisted` names annotations left with a category the list lacks.
  */
 export function restatus(set: unknown, answers: unknown, options: RestatusOptions = {}): RestatusResult {
   const parsed = AnnotationSet.parse(set);
-  const mapping = Answers.parse(answers);
-  const { heading = 'Answer', leftTitle = 'What is left' } = options;
-  const categories = options.categories ? options.categories.map((c) => Category.parse(c)) : parsed.categories ?? [];
+  if (typeof answers !== 'object' || answers === null || Array.isArray(answers)) throw new Error('the answers must be an object: {annotation id: {status, reply?, followup?}}');
+  // Entries, not property lookups: an id such as `constructor` or `__proto__` is just an id.
+  const mapping = new Map(Object.entries(answers).map(([id, a]) => [id, RestatusAnswer.parse(a)] as const));
+  const { by: defaultBy = 'the author', at = new Date().toISOString().slice(0, 10), leftTitle = 'What is left' } = options;
+  const categories = options.categories ? Categories.parse(options.categories) : parsed.categories ?? [];
   if (!categories.length) throw new Error('the set has no categories: give the category list');
   const known = new Set(categories.map((c) => c.id));
   const ids = new Set(parsed.annotations.map((a) => a.id));
-  const unknownIds = Object.keys(mapping).filter((id) => !ids.has(id));
+  const unknownIds = [...mapping.keys()].filter((id) => !ids.has(id));
   if (unknownIds.length) throw new Error(`ids not in the set: ${unknownIds.join(', ')}`);
-  const unknownStatus = Object.entries(mapping).filter(([, a]) => !known.has(a.status));
+  const unknownStatus = [...mapping].filter(([, a]) => !known.has(a.status));
   if (unknownStatus.length)
-    throw new Error(
-      `statuses not in the category list (${[...known].join(', ')}): ${unknownStatus.map(([id, a]) => `${id}: ${a.status}`).join(', ')}`,
-    );
+    throw new Error(`statuses not in the category list (${[...known].join(', ')}): ${unknownStatus.map(([id, a]) => `${id}: ${a.status}`).join(', ')}`);
 
   const annotations = parsed.annotations.map((a) => {
-    const m = mapping[a.id];
+    const m = mapping.get(a.id);
     if (!m) return a;
     const next = { ...a, category: m.status };
-    if (m.reply?.trim()) next.commentary = withAnswer(a.commentary, heading, m.reply);
+    const text = m.reply?.trim();
+    const by = m.by ?? defaultBy;
+    // The same answer again adds nothing; a different one is a further reply, so none is overwritten.
+    if (text && !(a.replies ?? []).some((r) => r.by === by && r.text.trim() === text)) {
+      const reply: Reply = { by, at, text, ...(m.ref ? { ref: m.ref } : {}) };
+      next.replies = [...(a.replies ?? []), reply];
+    }
     return next;
   });
 
-  // What is left: from this mapping's follow-ups, replacing the group an earlier run wrote.
-  const left = Object.entries(mapping).filter(([, a]) => a.followup?.trim());
+  // What is left: this run's follow-ups, over the earlier lines of ids it does not mention.
+  const earlier = (parsed.frontMatter?.groups ?? []).find((g) => g.title === leftTitle);
+  const lines = new Map<string, string>();
+  for (const line of (earlier?.text ?? '').split('\n')) {
+    const m = LEFT_LINE.exec(line);
+    if (m) lines.set(m[1]!, line);
+  }
+  for (const [id, a] of mapping) {
+    if (a.followup?.trim()) lines.set(id, leftLine(id, a.followup));
+    else lines.delete(id);
+  }
   const groups = (parsed.frontMatter?.groups ?? []).filter((g) => g.title !== leftTitle);
-  if (left.length)
-    groups.push({
-      title: leftTitle,
-      text: left.map(([id, a]) => `- **${id}**: ${a.followup!.trim()}`).join('\n'),
-      ids: left.map(([id]) => id),
-    });
+  if (lines.size) groups.push({ title: leftTitle, text: [...lines.values()].join('\n'), ids: [...lines.keys()] });
   const frontMatter = parsed.frontMatter || groups.length ? { ...parsed.frontMatter, groups } : undefined;
 
-  const counts: Record<string, number> = {};
+  const counts: Record<string, number> = Object.create(null);
   for (const a of annotations) counts[a.category ?? ''] = (counts[a.category ?? ''] ?? 0) + 1;
   const next = AnnotationSet.parse({ ...parsed, categories, annotations, ...(frontMatter ? { frontMatter } : {}) });
   const unlisted = annotations.filter((a) => a.category !== undefined && !known.has(a.category)).map((a) => a.id);
-  return { set: next, counts, changed: Object.keys(mapping), unlisted };
+  return { set: next, counts: { ...counts }, changed: [...mapping.keys()], unlisted };
 }

@@ -12,10 +12,8 @@
  *   annoprint replica <set.json> --pdf <pdf> --out F.html  one self-contained HTML page with the annotations (--no-notes: do not write them out below the pages)
  *   annoprint import <file.md> [--pdf <pdf>] [--title T] [--uri U] [--id I] [--page N] [--out F]
  *   annoprint export <set.json> [--format md|w3c|json]
- *   annoprint restatus <set.json> <answers.json> [--categories F] [--heading H] [--left-title T] [--out F]
- *   annoprint restatus <set.json> <answers.json> [--categories F] [--heading H] [--left-title T] [--out F]
-                                                         new statuses, the answers under the notes, what is left
-  annoprint schema [--input]                             JSON Schema of a set (or of a draft)
+ *   annoprint restatus <set.json> <answers.json> [--categories F] [--by B] [--at D] [--left-title T] [--out F]
+ *   annoprint schema [--input]                             JSON Schema of a set (or of a draft)
  */
 import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
@@ -32,8 +30,8 @@ interactive. Every command maps onto one function of the operations list in anno
   annoprint replica <set.json> --pdf <pdf> --out F.html  one self-contained HTML page with the annotations (--no-notes: do not write them out below the pages)
   annoprint import <file.md> [--pdf <pdf>] [--title T] [--uri U] [--id I] [--page N] [--out F]
   annoprint export <set.json> [--format md|w3c|json]
-  annoprint restatus <set.json> <answers.json> [--categories F] [--heading H] [--left-title T] [--out F]
-                                                         new statuses, the answers under the notes, what is left
+  annoprint restatus <set.json> <answers.json> [--categories F] [--by B] [--at D] [--left-title T] [--out F]
+                                                         new statuses from a mapping, the answers as replies, what is left
   annoprint schema [--input]                             JSON Schema of a set (or of a draft)`;
 
 const out = (v: unknown) => process.stdout.write(typeof v === 'string' ? v : JSON.stringify(v, null, 2) + '\n');
@@ -58,7 +56,8 @@ async function main(argv: string[]): Promise<number> {
       input: { type: 'boolean' },
       'no-notes': { type: 'boolean' },
       categories: { type: 'string' },
-      heading: { type: 'string' },
+      by: { type: 'string' },
+      at: { type: 'string' },
       'left-title': { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -116,15 +115,23 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     case 'restatus': {
+      const cats = o.categories ? await readJson(o.categories) : undefined;
       const r = op.restatus(await readJson(need(p[0], 'a set (JSON)')), await readJson(need(p[1], 'an answers file (JSON)')), {
-        ...(o.categories ? { categories: await readJson(o.categories) } : {}),
-        ...(o.heading ? { heading: o.heading } : {}),
+        // A category list, or a set whose list is wanted.
+        ...(cats ? { categories: Array.isArray(cats) ? cats : cats.categories } : {}),
+        ...(o.by ? { by: o.by } : {}),
+        ...(o.at ? { at: o.at } : {}),
         ...(o['left-title'] ? { leftTitle: o['left-title'] } : {}),
       });
-      if (o.out) await writeFile(o.out, JSON.stringify(r.set, null, 2) + '\n');
       const { set, ...summary } = r;
-      out(o.out ? { out: o.out, ...summary } : { set, ...summary });
-      return 0;
+      if (o.out) {
+        await writeFile(o.out, JSON.stringify(set, null, 2) + '\n');
+        out({ out: o.out, ...summary });
+      } else {
+        out(set);
+        process.stderr.write(JSON.stringify(summary, null, 2) + '\n');
+      }
+      return summary.unlisted.length ? 2 : 0;
     }
     case 'schema':
       out(op.schema({ input: o.input }));
