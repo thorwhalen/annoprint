@@ -102,6 +102,7 @@ export const Annotation = z.looseObject({
   agentNote: z.string().optional().describe('Markdown written by an agent (findings, cross-references), kept apart from the person\'s commentary so it is never read as their words.'),
   status: z.enum(['draft', 'to-confirm', 'confirmed']).default('draft').describe('draft: read, not yet discussed; to-confirm: holds an interpretation the person has not confirmed; confirmed.'),
   category: z.string().optional().describe('An id from the set\'s `categories` (drives highlight colour).'),
+  followup: z.string().optional().describe('What is left to do about it (set by `restatus`); listed in the front matter.'),
   replies: z.array(Reply).optional().describe('Answers from others, oldest first.'),
   questions: z.array(z.string()).optional(),
   related: z.array(Related).optional(),

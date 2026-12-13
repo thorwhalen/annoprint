@@ -18,6 +18,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
+import type { Category } from './schema';
 import { EXPORT_FORMATS, operations as op, type ExportFormat } from './operations';
 
 const USAGE = `annoprint's command line: JSON on stdout, errors on stderr with a non-zero exit, nothing
@@ -118,7 +119,7 @@ async function main(argv: string[]): Promise<number> {
       const cats = o.categories ? await readJson(o.categories) : undefined;
       const r = op.restatus(await readJson(need(p[0], 'a set (JSON)')), await readJson(need(p[1], 'an answers file (JSON)')), {
         // A category list, or a set whose list is wanted.
-        ...(cats ? { categories: Array.isArray(cats) ? cats : cats.categories } : {}),
+        ...(cats ? { categories: categoryList(cats) } : {}),
         ...(o.by ? { by: o.by } : {}),
         ...(o.at ? { at: o.at } : {}),
         ...(o['left-title'] ? { leftTitle: o['left-title'] } : {}),
@@ -131,7 +132,7 @@ async function main(argv: string[]): Promise<number> {
         out(set);
         process.stderr.write(JSON.stringify(summary, null, 2) + '\n');
       }
-      return summary.unlisted.length ? 2 : 0;
+      return 0; // `unlisted` is in the summary, as `check` reports it: a warning, not a failure
     }
     case 'schema':
       out(op.schema({ input: o.input }));
@@ -148,6 +149,13 @@ async function main(argv: string[]): Promise<number> {
 }
 
 class UsageError extends Error {}
+
+/** The list in a `--categories` file: the array itself, or the `categories` of a set. */
+function categoryList(file: unknown): Category[] {
+  const list = Array.isArray(file) ? file : (file as { categories?: unknown } | null)?.categories;
+  if (!Array.isArray(list)) throw new UsageError('--categories needs a JSON array of {id, label} or a set with `categories`');
+  return list as Category[];
+}
 
 main(process.argv.slice(2)).then(
   (code) => process.exit(code),
