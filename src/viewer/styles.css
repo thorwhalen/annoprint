@@ -89,6 +89,8 @@ h1 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; whit
 .num { position: absolute; transform: translateY(-50%); min-width: 30px; height: 24px; padding: 0 6px; border: 0; border-radius: 12px; background: var(--c, var(--ink)); color: #fff; font: 600 13px/24px var(--font-sans); font-variant-numeric: tabular-nums; cursor: pointer; box-shadow: 0 1px 2px rgb(0 0 0 / 0.25); }
 .num::before { content: ""; position: absolute; inset: -2px -7px; } /* 44 px wide, 28 px tall: chips are 29 px apart at most (placeChips) */
 @media (max-width: 599px) { .pages { padding-left: 12px; padding-right: 12px; } .page { --chip-out: -10px; } .num { min-width: 26px; height: 24px; padding: 0 4px; font-size: 12px; line-height: 24px; } .num::before { inset: -2px -9px; } } /* a 44 px tap area around a small chip */
+.shape { margin-right: 0.3em; font-size: 0.8em; } /* a glyph before the id: the second key beside the colour */
+.legend-key { color: var(--muted-foreground); font-weight: 600; }
 .num.sel { outline: 2px solid var(--foreground); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .passage { animation: none; } * { scroll-behavior: auto !important; } }
 

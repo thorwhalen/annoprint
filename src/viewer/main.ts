@@ -15,7 +15,7 @@ import ICONS from 'annoprint:icons';
 import { boxesOf, pageFromItems, type PageText, type Box } from '../pdf';
 import { fold, resolveTarget } from '../anchoring';
 import type { Annotation, AnnotationSet, Target } from '../schema';
-import { categoryLook, handwritingHtml, inReadingOrder, label, noteBodyHtml, quoteLine } from '../note-html';
+import { categoryLook, glyphHtml, handwritingHtml, inReadingOrder, label, noteBodyHtml, quoteLine, shapeLook } from '../note-html';
 import { esc } from '../md-html';
 
 // Run pdf.js's worker code on the main thread: one file, no worker URL to serve.
@@ -32,8 +32,9 @@ const annotations = inReadingOrder(set.annotations);
 const byId = new Map(annotations.map((a) => [a.id, a]));
 
 const { categories, colorOf, styleOf, of: categoryOf } = categoryLook(set);
+const { shapes, glyphOf, of: shapeOf } = shapeLook(set);
 
-const layers = { highlights: true, numbers: true, arrows: true, agentNotes: true, toConfirm: false, hidden: new Set<string>() };
+const layers = { highlights: true, numbers: true, arrows: true, agentNotes: true, toConfirm: false, hidden: new Set<string>(), hiddenShapes: new Set<string>() };
 let selected: string | undefined;
 const pageTexts = new Map<number, PageText>();
 
@@ -113,7 +114,7 @@ async function renderPages() {
 const pct = (v: number) => `${(v * 100).toFixed(3)}%`;
 const place = (el: HTMLElement, b: Box) => Object.assign(el.style, { left: pct(b.x), top: pct(b.y), width: pct(b.w), height: pct(b.h) });
 
-const visible = (a: Annotation) => !(a.category && layers.hidden.has(a.category)) && !(layers.toConfirm && a.status === 'confirmed');
+const visible = (a: Annotation) => !(a.category && layers.hidden.has(a.category)) && !(a.shape && layers.hiddenShapes.has(a.shape)) && !(layers.toConfirm && a.status === 'confirmed');
 
 function drawMarks() {
   for (const ov of document.querySelectorAll('.overlay, .arrows')) ov.innerHTML = '';
@@ -203,9 +204,9 @@ function placeChips(chips: Chip[]) {
       const n = document.createElement('button');
       n.className = 'num';
       n.dataset.id = c.a.id;
-      n.textContent = c.a.id;
+      n.innerHTML = glyphHtml(glyphOf(c.a)) + esc(c.a.id);
       n.style.setProperty('--c', colorOf(c.a));
-      n.setAttribute('aria-label', `${c.a.id}: ${label(c.a)}`);
+      n.setAttribute('aria-label', `${c.a.id}: ${label(c.a)}${shapeOf(c.a) ? ` (${shapeOf(c.a)!.label})` : ''}`);
       n.style.top = pct(y / H); // a fraction of the page, so a chip stays by its mark when print resizes it
       n.style[right ? 'right' : 'left'] = 'var(--chip-out)';
       n.addEventListener('click', () => open(c.a.id));
@@ -276,7 +277,7 @@ function renderList() {
     ? items
         .map(
           (a) => `<li><button class="row" data-id="${esc(a.id)}" style="--c:${colorOf(a)}">
-        <span class="chip">${esc(a.id)}</span>
+        <span class="chip">${glyphHtml(glyphOf(a))}${esc(a.id)}</span>
         <span class="row-text"><span class="row-title">${esc(label(a))}</span>${a.ocr && a.title ? `<span class="hand">${esc(a.ocr.text ?? a.ocr.raw)}</span>` : ''}</span>
         ${a.status === 'to-confirm' ? '<span class="badge" title="Holds an interpretation not yet confirmed">to confirm</span>' : ''}
       </button><div class="detail" hidden></div></li>`,
@@ -293,7 +294,7 @@ function detailHtml(a: Annotation): string {
   const next = annotations[i + 1];
   const cat = categoryOf(a);
   return `
-    <p class="where">${a.targets.map((t) => quoteLine(t, { max: 90 })).join('<br>')}${cat ? ` · <span class="cat" style="--c:${cat.color};--s:${cat.style}">${esc(cat.label)}</span>` : ''}</p>
+    <p class="where">${a.targets.map((t) => quoteLine(t, { max: 90 })).join('<br>')}${cat ? ` · <span class="cat" style="--c:${cat.color};--s:${cat.style}">${esc(cat.label)}</span>` : ''}${shapeOf(a) ? ` · ${glyphHtml(shapeOf(a)!.glyph)} ${esc(shapeOf(a)!.label)}` : ''}</p>
     ${handwritingHtml(a, { icon: icon('pen-line') })}
     ${noteBodyHtml(a, { known: (id) => byId.has(id), linkLabel: keepIcon, labels: set.labels })}
     <nav class="step">
@@ -345,7 +346,7 @@ function route() {
     row?.nextElementSibling && ((row.nextElementSibling as HTMLElement).innerHTML = detailHtml(a));
     row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   } else {
-    $('#sheet-title').innerHTML = `<span class="chip" style="--c:${colorOf(a)}">${esc(a.id)}</span> ${esc(label(a))}${a.status === 'to-confirm' ? ' <span class="badge">to confirm</span>' : ''}`;
+    $('#sheet-title').innerHTML = `<span class="chip" style="--c:${colorOf(a)}">${glyphHtml(glyphOf(a))}${esc(a.id)}</span> ${esc(label(a))}${a.status === 'to-confirm' ? ' <span class="badge">to confirm</span>' : ''}`;
     $('#sheet-body').innerHTML = detailHtml(a);
     openSheet('#sheet');
   }
@@ -430,6 +431,7 @@ function renderLayers() {
       <label><input type="checkbox" data-layer="arrows" ${layers.arrows ? 'checked' : ''}> Arrows</label>
     </fieldset>
     ${cats.length ? `<fieldset><legend>Categories</legend>${cats.map((c) => `<label><input type="checkbox" data-cat="${esc(c.id)}" ${layers.hidden.has(c.id) ? '' : 'checked'}> <span class="cat" style="--c:${c.color};--s:${c.style}">${esc(c.label)}</span></label>`).join('')}</fieldset>` : ''}
+    ${shapes.size ? `<fieldset><legend>Shapes</legend>${[...shapes.values()].map((k) => `<label><input type="checkbox" data-shape="${esc(k.id)}" ${layers.hiddenShapes.has(k.id) ? '' : 'checked'}> ${glyphHtml(k.glyph)} ${esc(k.label)}</label>`).join('')}</fieldset>` : ''}
     <fieldset><legend>Show</legend>
       ${hasAgentNotes ? `<label><input type="checkbox" data-layer="agentNotes" ${layers.agentNotes ? 'checked' : ''}> ${esc(set.labels?.agentNote ?? "Agent's note")}</label>` : ''}
       <label><input type="checkbox" data-layer="toConfirm" ${layers.toConfirm ? 'checked' : ''}> Only what is still to confirm</label>
@@ -439,6 +441,7 @@ function renderLayers() {
     i.addEventListener('change', () => {
       if (i.dataset.layer) (layers as unknown as Record<string, boolean>)[i.dataset.layer] = i.checked;
       if (i.dataset.cat) i.checked ? layers.hidden.delete(i.dataset.cat) : layers.hidden.add(i.dataset.cat);
+      if (i.dataset.shape) i.checked ? layers.hiddenShapes.delete(i.dataset.shape) : layers.hiddenShapes.add(i.dataset.shape);
       // A class on the body: it reaches the pane, the sheet and the written-out notes (and so print).
       document.body.classList.toggle('no-agent-notes', !layers.agentNotes);
       drawMarks();

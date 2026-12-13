@@ -26,6 +26,21 @@ export function categoryLook(set: Pick<AnnotationSet, 'categories'>) {
   return { categories, of, colorOf: (a: Annotation) => of(a)?.color ?? INK, styleOf: (a: Annotation) => of(a)?.style ?? 'solid' };
 }
 
+/** The glyph of each shape: text, not a clipped box, so a chip's label is never cut. */
+export const SHAPE_GLYPHS: Record<string, string> = { circle: '●', diamond: '◆', square: '■', triangle: '▲' };
+
+/** Shape key of a set: each value with its glyph, and the glyph of an annotation. */
+export function shapeLook(set: Pick<AnnotationSet, 'shapes'>) {
+  const shapes = new Map((set.shapes ?? []).filter((k) => Object.hasOwn(SHAPE_GLYPHS, k.shape)).map((k) => [k.id, { ...k, glyph: SHAPE_GLYPHS[k.shape]! }]));
+  const of = (a: Annotation) => (a.shape ? shapes.get(a.shape) : undefined);
+  /** The glyph as a prefix for a chip ('' when the annotation has none). It is decoration: the label names it. */
+  const glyphOf = (a: Annotation) => of(a)?.glyph ?? '';
+  return { shapes, of, glyphOf };
+}
+
+/** `glyph` as the span a chip starts with (''  for none). */
+export const glyphHtml = (glyph: string) => (glyph ? `<span class="shape" aria-hidden="true">${glyph}</span>` : '');
+
 export const inReadingOrder = (annotations: Annotation[]) => [...annotations].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 
 export const label = (a: Annotation) => a.title || a.ocr?.text || a.ocr?.raw || a.id;
@@ -110,7 +125,14 @@ export function frontMatterHtml(set: AnnotationSet): string {
   const markdown = (md: string | undefined) => (md ? `<div class="commentary">${renderMarkdown(md)}</div>` : '');
   const groups = (front.groups ?? []).map((g) => `<h2>${esc(g.title)}</h2>${markdown(g.text)}${g.ids?.length ? `<ul>${g.ids.map(item).join('')}</ul>` : ''}`);
   const legend = [...look.categories.values()].map((c) => `<li><span class="cat" style="--c:${c.color};--s:${c.style}">${esc(c.label)}</span></li>`).join('');
-  const body = [markdown(front.text), legend ? `<ul class="legend" aria-label="Categories">${legend}</ul>` : '', ...groups].join('');
+  const shapeLegend = [...shapeLook(set).shapes.values()].map((k) => `<li>${glyphHtml(k.glyph)} ${esc(k.label)}</li>`).join('');
+  const keyed = legend && shapeLegend; // two keys: say which is which
+  const body = [
+    markdown(front.text),
+    legend ? `<ul class="legend" aria-label="${keyed ? 'Colour' : 'Categories'}">${keyed ? '<li class="legend-key">Colour =</li>' : ''}${legend}</ul>` : '',
+    shapeLegend ? `<ul class="legend" aria-label="Shape">${keyed ? '<li class="legend-key">Shape =</li>' : ''}${shapeLegend}</ul>` : '',
+    ...groups,
+  ].join('');
   return body ? `<section class="front" aria-label="About these notes">${body}</section>` : '';
 }
 
@@ -118,14 +140,15 @@ export function frontMatterHtml(set: AnnotationSet): string {
 export function staticNotesHtml(set: AnnotationSet): string {
   if (!set.annotations.length) return '';
   const look = categoryLook(set);
+  const shapes = shapeLook(set);
   const ids = new Set(set.annotations.map((a) => a.id));
   const blocks = inReadingOrder(set.annotations)
     .map((a) => {
       const cat = look.of(a);
       const title = label(a) === a.id ? '' : ` <span>${esc(label(a))}</span>`;
       return `<article class="note" id="note-${esc(a.id)}" style="--c:${look.colorOf(a)}">
-<h3 class="note-title"><a class="chip" href="#${encodeURIComponent(a.id)}">${esc(a.id)}</a>${title}${a.status === 'to-confirm' ? ' <span class="badge">to confirm</span>' : ''}</h3>
-<p class="where">${a.targets.map((t) => quoteLine(t)).join('<br>')}${cat ? ` · <span class="cat" style="--c:${cat.color};--s:${cat.style}">${esc(cat.label)}</span>` : ''}</p>
+<h3 class="note-title"><a class="chip" href="#${encodeURIComponent(a.id)}">${glyphHtml(shapes.glyphOf(a))}${esc(a.id)}</a>${title}${a.status === 'to-confirm' ? ' <span class="badge">to confirm</span>' : ''}</h3>
+<p class="where">${a.targets.map((t) => quoteLine(t)).join('<br>')}${cat ? ` · <span class="cat" style="--c:${cat.color};--s:${cat.style}">${esc(cat.label)}</span>` : ''}${shapes.of(a) ? ` · ${glyphHtml(shapes.of(a)!.glyph)} ${esc(shapes.of(a)!.label)}` : ''}</p>
 ${handwritingHtml(a)}${noteBodyHtml(a, { known: (id) => ids.has(id), seeHref: (id) => `#note-${encodeURIComponent(id)}`, labels: set.labels })}
 </article>`;
     })
