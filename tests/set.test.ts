@@ -384,3 +384,15 @@ it('puts the front slot before the real <main, not one inside a script (#17)', a
   expect(html.indexOf('<section class="front"')).toBeGreaterThan(html.indexOf('</script>'));
   expect(html.indexOf('<section class="front"')).toBeLessThan(html.indexOf('<main></main>'));
 });
+
+it('reads colon and long-dash separators without spaces, and refuses ids that would not read back (#17)', () => {
+  expect(fromMarkdown('### intro: First\n**Anchor:** "**x**".')[0]).toMatchObject({ id: 'intro', title: 'First' });
+  expect(fromMarkdown('### intro—First\n**Anchor:** "**x**".')[0]!.id).toBe('intro');
+  const { set } = anchorSet(draft, pdf);
+  for (const id of ['A 1', 'A1:x', 'a/b', '-x']) {
+    expect(() => toMarkdown({ ...set, annotations: [{ ...set.annotations[0]!, id }] })).toThrow(/cannot be written as Markdown headings.*A|cannot be written/);
+  }
+  for (const id of ['A1', 'intro', 'note-1', 'é1', 'P1.3', 'A1-']) {
+    expect(() => toMarkdown({ ...set, annotations: [{ ...set.annotations[0]!, id }] })).not.toThrow();
+  }
+});

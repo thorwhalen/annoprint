@@ -47,8 +47,9 @@ function parseForReplica(set: unknown, warn: (message: string) => void): Annotat
   const bad = new Set(first.error.issues.map((i) => i.path[0]).filter((k): k is string => typeof k === 'string' && optional.includes(k)));
   if (!bad.size || typeof set !== 'object' || set === null) return AnnotationSet.parse(set); // throws, with its own message
   const kept = Object.fromEntries(Object.entries(set).filter(([k]) => !bad.has(k)));
+  const parsed = AnnotationSet.parse(kept); // throws when something else is wrong too, before anything is said about leaving fields out
   for (const k of bad) warn(`the set's ${k} is not the right shape and is left out of the replica: ${first.error.issues.filter((i) => i.path[0] === k).map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
-  return AnnotationSet.parse(kept);
+  return parsed;
 }
 
 /**

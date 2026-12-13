@@ -22,11 +22,18 @@
  */
 import type { AnnotationInput, AnnotationSet, TargetInput } from './schema';
 
-// An id of the usual shape (`A7`, `Q12`, `P1.3`) opens an annotation at once. Any other word (`intro`,
+// An id of the usual shape (a letter prefix, then digits: `A7`, `Q12`, `P1.3`, and so also a numbered heading such as `### 2.1 - Methods`) opens an annotation at once. Any other word (`intro`,
 // `note-1`, `é1`) only when an Anchor line follows, so an ordinary `### COVID-19 - impact` heading in the
 // same file is not made into an annotation.
 const HEADING = /^#{2,4}\s+([A-Za-z]*\d+[A-Za-z0-9.-]*)\s*[—–:-]\s*(.*)$/;
-const OTHER_HEADING = /^#{2,4}\s+([\p{L}\p{N}_][\p{L}\p{N}._-]*)\s+[—–:-]\s*(.*)$/u;
+// A dash is also an id character, so after the id it needs a space; the long dashes and the colon do not.
+const OTHER_HEADING = /^#{2,4}\s+([\p{L}\p{M}\p{N}_][\p{L}\p{M}\p{N}._-]*)(?:\s*[—–:]|\s+-)\s*(.*)$/u;
+
+/** Whether a heading written for `id` reads back as `id` (what `toMarkdown` relies on). */
+const idReadsBack = (id: string) => {
+  const line = `### ${id} — t`;
+  return (HEADING.exec(line) ?? OTHER_HEADING.exec(line))?.[1] === id;
+};
 
 /** Whether the section that starts after line `i` has an Anchor field before the next heading or rule. */
 function anchorBelow(lines: string[], i: number): boolean {
@@ -39,7 +46,7 @@ function anchorBelow(lines: string[], i: number): boolean {
 
 // A quoted reading: `\"` and `\\` stand for a quote mark and a backslash inside it.
 const QUOTED_READING = /["“]((?:\\.|[^"”\\])+)["”]/g;
-const FIRST_READ = /\(first read as ["“]((?:\\.|[^"”\\])+)["”]\)/;
+const FIRST_READ = /\(first read as ["“]((?:\\.|[^"”\\])+)["”]\)\s*$/;
 const escapeQuoted = (s: string) => s.replace(/[\\"“”]/g, '\\$&');
 const unescapeQuoted = (s: string) => s.replace(/\\(["“”\\])/g, '$1');
 const FIELD = /^\*\*(Anchor|OCR|Commentary|Title|Mark|Page|Category|Questions?)\s*:\*\*\s*(.*)$/i;
@@ -208,6 +215,11 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
 
 /** Write a set as Markdown sections, one per annotation, in reading order. */
 export function toMarkdown(set: AnnotationSet): string {
+  // A heading is how reading finds an annotation: an id that would come back as another one (or not at
+  // all) is refused here, not written lossy.
+  const unreadable = set.annotations.map((a) => a.id).filter((id) => !idReadsBack(id));
+  if (unreadable.length)
+    throw new Error(`these ids cannot be written as Markdown headings and read back: ${unreadable.map((id) => JSON.stringify(id)).join(', ')} (use letters, digits, . _ - and no spaces)`);
   const blocks = [...set.annotations]
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
     .map((a) => {
