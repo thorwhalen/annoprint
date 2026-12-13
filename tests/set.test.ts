@@ -335,3 +335,28 @@ it('links relative addresses and no other scheme (#13)', () => {
   }
   expect(renderMarkdown('[a](aside)')).not.toContain('<a ');
 });
+
+// ---- two keys: colour by category, shape by kind (#18) ----
+
+it('draws a shape beside the colour when the set has shapes, and nothing when it has none (#18)', async () => {
+  const { set } = anchorSet(draft, pdf);
+  const keyed = AnnotationSet.parse({
+    ...set,
+    categories: [{ id: 'question', label: 'Question' }, { id: 'done', label: 'Answered' }],
+    shapes: [{ id: 'ask', label: 'A question', shape: 'circle' }, { id: 'check', label: 'A check', shape: 'diamond' }],
+    frontMatter: { text: 'Read me.' },
+    annotations: set.annotations.map((a) => (a.id === 'A1' ? { ...a, shape: 'check' } : a.id === 'A2' ? { ...a, shape: 'nope' } : a)),
+  });
+  const notes = staticNotesHtml(keyed);
+  expect(notes).toContain('<span class="shape" aria-hidden="true">◆</span>A1');
+  expect(notes).toContain('◆</span> A check'); // named, so the glyph is never the only cue
+  expect(notes).not.toContain('</span>A2<'); // an unknown shape draws nothing: A2's chip starts with its id
+  const front = (await buildReplica(keyed, pdfBytes, { notes: 'none' })).match(/<section class="front"[\s\S]*?<\/section>/)![0];
+  expect(front).toContain('Colour =');
+  expect(front).toContain('Shape =');
+  expect(front).toContain('●</span> A question');
+  // No `shapes`: exactly as before.
+  const plain = staticNotesHtml(AnnotationSet.parse({ ...set, annotations: set.annotations.map((a) => ({ ...a, shape: 'check' })) }));
+  expect(plain).not.toContain('class="shape"');
+  expect(AnnotationSet.safeParse({ ...set, shapes: [{ id: 'x', label: 'X', shape: 'star' }] }).success).toBe(false);
+});

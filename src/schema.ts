@@ -102,6 +102,7 @@ export const Annotation = z.looseObject({
   agentNote: z.string().optional().describe('Markdown written by an agent (findings, cross-references), kept apart from the person\'s commentary so it is never read as their words.'),
   status: z.enum(['draft', 'to-confirm', 'confirmed']).default('draft').describe('draft: read, not yet discussed; to-confirm: holds an interpretation the person has not confirmed; confirmed.'),
   category: z.string().optional().describe('An id from the set\'s `categories` (drives highlight colour).'),
+  shape: z.string().optional().describe('An id from the set\'s `shapes` (drives the shape drawn in the chip): a second key beside the colour.'),
   replies: z.array(Reply).optional().describe('Answers from others, oldest first.'),
   questions: z.array(z.string()).optional(),
   related: z.array(Related).optional(),
@@ -109,6 +110,15 @@ export const Annotation = z.looseObject({
 });
 
 export const Category = z.looseObject({ id: z.string(), label: z.string(), color: z.string().optional() });
+
+export const SHAPES = ['circle', 'diamond', 'square', 'triangle'] as const;
+export const ShapeName = z.enum(SHAPES);
+
+export const ShapeKey = z.looseObject({
+  id: z.string(),
+  label: z.string(),
+  shape: ShapeName.describe('The glyph drawn in the annotation\'s chip and in the legend.'),
+}).describe('One value of the second key: what kind of note it is, drawn as a shape (the colour carries the category).');
 
 export const PageInfo = z.looseObject({
   n: z.number().int().min(1),
@@ -159,6 +169,7 @@ export const AnnotationSet = z.looseObject({
   source: Source,
   capture: Capture.optional(),
   categories: z.array(Category).optional(),
+  shapes: z.array(ShapeKey).optional().describe('A second key, drawn as a shape beside the colour of `categories`: kind of note, say, where the colour is where it stands. Absent: no shapes.'),
   frontMatter: FrontMatter.optional(),
   labels: Labels.optional(),
   annotations: z.array(Annotation),
@@ -192,3 +203,4 @@ export type AnnotationSetInput = z.infer<typeof AnnotationSetInput>;
 export type Related = z.infer<typeof Related>;
 export type Reply = z.infer<typeof Reply>;
 export type Category = z.infer<typeof Category>;
+export type ShapeKey = z.infer<typeof ShapeKey>;
