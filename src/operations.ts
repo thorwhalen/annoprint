@@ -10,6 +10,7 @@ import { candidates, resolveTarget } from './anchoring';
 import { anchorSet, checkSet, sha256 } from './capture';
 import { fromMarkdown, toMarkdown } from './markdown';
 import { buildReplica, readPdf } from './node-io';
+import { restatus as restatusSet } from './restatus';
 import { AnnotationSet, AnnotationSetInput } from './schema';
 import { toW3C } from './w3c';
 
@@ -72,6 +73,9 @@ export function exportSet(set: unknown, format: ExportFormat = 'md') {
   throw new Error(`unknown format ${String(format)}: ${EXPORT_FORMATS.join(', ')}`);
 }
 
+/** A set with new statuses, answers and a list of what is left, from a mapping `{id: {status, reply, followup?}}`. */
+export const restatus = restatusSet;
+
 /** The JSON Schema of a set, or of a draft (`input`). */
 export const jsonSchema = ({ input = false }: { input?: boolean } = {}) =>
   z.toJSONSchema(input ? AnnotationSetInput : AnnotationSet, { io: 'input', unrepresentable: 'any' });
@@ -85,5 +89,6 @@ export const operations = {
   replica: replicaOf,
   import: importMarkdown,
   export: exportSet,
+  restatus,
   schema: jsonSchema,
 } as const;

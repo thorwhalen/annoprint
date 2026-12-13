@@ -20,3 +20,4 @@ export { anchorSet, checkSet, pageInfo, sha256, textHash, type Problem, type Not
 export { toW3C } from './w3c';
 export { fromMarkdown, toMarkdown } from './markdown';
 export { fillReplica, type ReplicaOptions } from './replica';
+export { restatus, Answer, Answers, type RestatusOptions, type RestatusResult } from './restatus';

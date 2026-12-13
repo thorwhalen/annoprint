@@ -12,7 +12,10 @@
  *   annoprint replica <set.json> --pdf <pdf> --out F.html  one self-contained HTML page with the annotations (--no-notes: do not write them out below the pages)
  *   annoprint import <file.md> [--pdf <pdf>] [--title T] [--uri U] [--id I] [--page N] [--out F]
  *   annoprint export <set.json> [--format md|w3c|json]
- *   annoprint schema [--input]                             JSON Schema of a set (or of a draft)
+ *   annoprint restatus <set.json> <answers.json> [--categories F] [--heading H] [--left-title T] [--out F]
+ *   annoprint restatus <set.json> <answers.json> [--categories F] [--heading H] [--left-title T] [--out F]
+                                                         new statuses, the answers under the notes, what is left
+  annoprint schema [--input]                             JSON Schema of a set (or of a draft)
  */
 import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
@@ -29,6 +32,8 @@ interactive. Every command maps onto one function of the operations list in anno
   annoprint replica <set.json> --pdf <pdf> --out F.html  one self-contained HTML page with the annotations (--no-notes: do not write them out below the pages)
   annoprint import <file.md> [--pdf <pdf>] [--title T] [--uri U] [--id I] [--page N] [--out F]
   annoprint export <set.json> [--format md|w3c|json]
+  annoprint restatus <set.json> <answers.json> [--categories F] [--heading H] [--left-title T] [--out F]
+                                                         new statuses, the answers under the notes, what is left
   annoprint schema [--input]                             JSON Schema of a set (or of a draft)`;
 
 const out = (v: unknown) => process.stdout.write(typeof v === 'string' ? v : JSON.stringify(v, null, 2) + '\n');
@@ -52,6 +57,9 @@ async function main(argv: string[]): Promise<number> {
       'min-quality': { type: 'string' },
       input: { type: 'boolean' },
       'no-notes': { type: 'boolean' },
+      categories: { type: 'string' },
+      heading: { type: 'string' },
+      'left-title': { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -105,6 +113,17 @@ async function main(argv: string[]): Promise<number> {
       const f = (o.format === 'markdown' ? 'md' : o.format) as ExportFormat;
       if (!EXPORT_FORMATS.includes(f)) throw new UsageError(`unknown format ${o.format}: ${EXPORT_FORMATS.join(', ')}`);
       out(op.export(await readJson(need(p[0], 'a set (JSON)')), f));
+      return 0;
+    }
+    case 'restatus': {
+      const r = op.restatus(await readJson(need(p[0], 'a set (JSON)')), await readJson(need(p[1], 'an answers file (JSON)')), {
+        ...(o.categories ? { categories: await readJson(o.categories) } : {}),
+        ...(o.heading ? { heading: o.heading } : {}),
+        ...(o['left-title'] ? { leftTitle: o['left-title'] } : {}),
+      });
+      if (o.out) await writeFile(o.out, JSON.stringify(r.set, null, 2) + '\n');
+      const { set, ...summary } = r;
+      out(o.out ? { out: o.out, ...summary } : { set, ...summary });
       return 0;
     }
     case 'schema':
