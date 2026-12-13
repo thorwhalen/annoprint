@@ -10,6 +10,7 @@ import { candidates, resolveTarget } from './anchoring';
 import { anchorSet, checkSet, sha256 } from './capture';
 import { fromMarkdown, toMarkdown } from './markdown';
 import { buildReplica, readPdf } from './node-io';
+import { restatus } from './restatus';
 import { AnnotationSet, AnnotationSetInput } from './schema';
 import { toW3C } from './w3c';
 
@@ -85,5 +86,6 @@ export const operations = {
   replica: replicaOf,
   import: importMarkdown,
   export: exportSet,
+  restatus,
   schema: jsonSchema,
 } as const;

@@ -38,6 +38,7 @@ Every command prints JSON on stdout and exits non-zero on problems (2: some anch
 | `annoprint replica <set.json> --pdf <pdf> --out F.html` | The replica page. |
 | `annoprint import <notes.md> [--pdf <pdf>] [--title T]` | Annotations written in Markdown (`### A1 — title`, `**Anchor:**` with the printed words in bold, `**OCR:**`, `**Commentary:**`) to a set. |
 | `annoprint export <set.json> --format md\|w3c\|json` | Markdown (one section per annotation), W3C Web Annotation JSON-LD, or the set. |
+| `annoprint restatus <set.json> <answers.json> [--categories F] [--by B] [--at D] [--left-title T] [--out F]` | New statuses from a mapping `{id: {status, reply?, followup?, by?, ref?}}`: each `status` is a category id, each reply is added to the annotation as a reply (by `--by`, dated `--at`, default today; the same answer twice adds nothing), the follow-ups become a "What is left" group in the front matter (kept on each annotation as `followup`, so a later run keeps the ones it does not mention; a group written by hand is left alone), and the counts per status are printed. An id not in the set, or a status not in the category list, is an error and nothing is written. |
 | `annoprint schema [--input]` | JSON Schema of a set, or of a draft. |
 
 `examples/weekly-plan.draft.json` is a complete draft for the synthetic page in `tests/fixtures/sample.pdf`; `examples/weekly-plan.annotations.json` is what `anchor` makes of it.

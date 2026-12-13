@@ -12,11 +12,13 @@
  *   annoprint replica <set.json> --pdf <pdf> --out F.html  one self-contained HTML page with the annotations (--no-notes: do not write them out below the pages)
  *   annoprint import <file.md> [--pdf <pdf>] [--title T] [--uri U] [--id I] [--page N] [--out F]
  *   annoprint export <set.json> [--format md|w3c|json]
+ *   annoprint restatus <set.json> <answers.json> [--categories F] [--by B] [--at D] [--left-title T] [--out F]
  *   annoprint schema [--input]                             JSON Schema of a set (or of a draft)
  */
 import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
+import type { Category } from './schema';
 import { EXPORT_FORMATS, operations as op, type ExportFormat } from './operations';
 
 const USAGE = `annoprint's command line: JSON on stdout, errors on stderr with a non-zero exit, nothing
@@ -29,6 +31,8 @@ interactive. Every command maps onto one function of the operations list in anno
   annoprint replica <set.json> --pdf <pdf> --out F.html  one self-contained HTML page with the annotations (--no-notes: do not write them out below the pages)
   annoprint import <file.md> [--pdf <pdf>] [--title T] [--uri U] [--id I] [--page N] [--out F]
   annoprint export <set.json> [--format md|w3c|json]
+  annoprint restatus <set.json> <answers.json> [--categories F] [--by B] [--at D] [--left-title T] [--out F]
+                                                         new statuses from a mapping, the answers as replies, what is left
   annoprint schema [--input]                             JSON Schema of a set (or of a draft)`;
 
 const out = (v: unknown) => process.stdout.write(typeof v === 'string' ? v : JSON.stringify(v, null, 2) + '\n');
@@ -52,6 +56,10 @@ async function main(argv: string[]): Promise<number> {
       'min-quality': { type: 'string' },
       input: { type: 'boolean' },
       'no-notes': { type: 'boolean' },
+      categories: { type: 'string' },
+      by: { type: 'string' },
+      at: { type: 'string' },
+      'left-title': { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -107,6 +115,25 @@ async function main(argv: string[]): Promise<number> {
       out(op.export(await readJson(need(p[0], 'a set (JSON)')), f));
       return 0;
     }
+    case 'restatus': {
+      const cats = o.categories !== undefined ? await readJson(o.categories) : undefined;
+      const r = op.restatus(await readJson(need(p[0], 'a set (JSON)')), await readJson(need(p[1], 'an answers file (JSON)')), {
+        // A category list, or a set whose list is wanted.
+        ...(cats ? { categories: categoryList(cats) } : {}),
+        ...(o.by ? { by: o.by } : {}),
+        ...(o.at ? { at: o.at } : {}),
+        ...(o['left-title'] ? { leftTitle: o['left-title'] } : {}),
+      });
+      const { set, ...summary } = r;
+      if (o.out) {
+        await writeFile(o.out, JSON.stringify(set, null, 2) + '\n');
+        out({ out: o.out, ...summary });
+      } else {
+        out(set);
+        process.stderr.write(JSON.stringify(summary, null, 2) + '\n');
+      }
+      return 0; // `unlisted` is in the summary, as `check` reports it: a warning, not a failure
+    }
     case 'schema':
       out(op.schema({ input: o.input }));
       return 0;
@@ -122,6 +149,13 @@ async function main(argv: string[]): Promise<number> {
 }
 
 class UsageError extends Error {}
+
+/** The list in a `--categories` file: the array itself, or the `categories` of a set. */
+function categoryList(file: unknown): Category[] {
+  const list = Array.isArray(file) ? file : (file as { categories?: unknown } | null)?.categories;
+  if (!Array.isArray(list)) throw new UsageError('--categories needs a JSON array of {id, label} or a set with `categories`');
+  return list as Category[];
+}
 
 main(process.argv.slice(2)).then(
   (code) => process.exit(code),
