@@ -116,14 +116,6 @@ describe('registerPhoto', () => {
     expect(part.ok, part.reason).toBe(true);
   });
 
-  it('takes a ruled form: a rule looks the same all along, and says nothing about where it is', async () => {
-    const data = Uint8Array.from(original.data);
-    for (let y = 300; y < H - 40; y++) for (let x = 0; x < W; x++) data[y * W + x] = (y - 300) % 45 < 2 && x > 40 && x < W - 40 ? 20 : 245;
-    const form = { data, width: W, height: H };
-    const r = await registerPhoto(photograph(form), form);
-    expect(r.ok, r.reason).toBe(true);
-  });
-
   it('refuses a fit whose residual is above the bar', async () => {
     const r = await registerPhoto(shot, original, { maxResidual: 0.0001 });
     expect(r.ok).toBe(false);

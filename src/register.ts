@@ -15,9 +15,8 @@
  *
  * A homography models a flat page seen at an angle. A curled or folded page, another page with the
  * same header, or an edited version of the page fits only in places, which the tile check refuses.
- * A page that differs in a small part (other numbers in the same form, a rewritten last paragraph)
- * passes, with a lower `agreement` at most: `ok` says where things are, not that this is the version
- * that was printed.
+ * A page that differs in a few characters (the same form filled with other numbers) passes: `ok`
+ * says where things are, not that this is the version that was printed.
  */
 
 export interface RasterImage {
@@ -83,7 +82,7 @@ function loadOpenCv(): Promise<{ cv: any }> {
 
 const channels = ({ data, width, height }: RasterImage): number => {
   const n = data.length / (width * height);
-  if (!(width >= 32 && height >= 32) || (n !== 1 && n !== 4)) throw new Error(`an image is {data, width, height} at least 32 pixels a side with 1 or 4 bytes per pixel, not ${data.length} bytes for ${width}x${height}`);
+  if (!(width > 0 && height > 0) || (n !== 1 && n !== 4)) throw new Error(`an image is {data, width, height} with 1 or 4 bytes per pixel, not ${data.length} bytes for ${width}x${height}`);
   return n;
 };
 
@@ -125,10 +124,8 @@ const TILES_ACROSS = 8;
 const SEARCH = 12;
 const MAX_SHIFT = 4;
 const MIN_CORRELATION = 0.5;
-/** Column means and row means must both vary this much: a blank tile, or one with only a rule, cannot say where it is. */
-const MIN_STRUCTURE = 6;
-/** A match in place this close to the tile's best one anywhere counts: repeated shapes score alike. */
-const TIE = 0.05;
+/** A tile whose grey levels vary less than this has no print to compare. */
+const MIN_INK = 20;
 const MIN_TILES = 3;
 
 /**
@@ -138,43 +135,24 @@ const MIN_TILES = 3;
 function agreementOf(cv: any, keep: <T extends { delete(): void }>(m: T) => T, warped: any, seen: any, page: any): { share: number; tiles: number } {
   const side = Math.max(16, Math.floor(page.cols / TILES_ACROSS));
   const none = keep(new cv.Mat());
-  const spread = (sums: number[]) => {
-    const mean = sums.reduce((t, v) => t + v, 0) / sums.length;
-    return Math.sqrt(sums.reduce((t, v) => t + (v - mean) ** 2, 0) / sums.length) / side;
-  };
   let tiles = 0;
   let agree = 0;
   for (let y = 0; y + side <= page.rows; y += side) {
     for (let x = 0; x + side <= page.cols; x += side) {
-      const columns = new Array<number>(side).fill(0);
-      const rows = new Array<number>(side).fill(0);
-      for (let j = 0; j < side; j++) {
-        for (let i = 0; i < side; i++) {
-          const grey = page.data[(y + j) * page.cols + x + i] as number;
-          columns[i]! += grey;
-          rows[j]! += grey;
-        }
-      }
-      if (spread(columns) < MIN_STRUCTURE || spread(rows) < MIN_STRUCTURE) continue;
+      const own = keep(page.roi(new cv.Rect(x, y, side, side)));
+      const mean = keep(new cv.Mat());
+      const spread = keep(new cv.Mat());
+      cv.meanStdDev(own, mean, spread);
+      if (spread.data64F[0] < MIN_INK) continue;
       const covered = keep(seen.roi(new cv.Rect(x, y, side, side)));
       if (cv.countNonZero(covered) < 0.95 * side * side) continue;
-      const own = keep(page.roi(new cv.Rect(x, y, side, side)));
       const [left, top] = [Math.max(0, x - SEARCH), Math.max(0, y - SEARCH)];
       const around = keep(warped.roi(new cv.Rect(left, top, Math.min(page.cols, x + side + SEARCH) - left, Math.min(page.rows, y + side + SEARCH) - top)));
       const scores = keep(new cv.Mat());
       cv.matchTemplate(around, own, scores, cv.TM_CCOEFF_NORMED, none);
-      const values = scores.data32F as Float32Array;
-      let best = -1;
-      let inPlace = -1;
-      for (let j = 0; j < scores.rows; j++) {
-        for (let i = 0; i < scores.cols; i++) {
-          const value = values[j * scores.cols + i]!;
-          if (value > best) best = value;
-          if (value > inPlace && Math.hypot(left + i - x, top + j - y) <= MAX_SHIFT) inPlace = value;
-        }
-      }
+      const best = cv.minMaxLoc(scores, none);
       tiles++;
-      if (inPlace >= MIN_CORRELATION && inPlace >= best - TIE) agree++;
+      if (best.maxVal >= MIN_CORRELATION && Math.hypot(left + best.maxLoc.x - x, top + best.maxLoc.y - y) <= MAX_SHIFT) agree++;
     }
   }
   return { share: tiles ? agree / tiles : 0, tiles };

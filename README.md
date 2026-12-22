@@ -89,7 +89,7 @@ if (!r.ok) console.log(r.reason);             // never used silently: another pa
 else photoBoxToPage(r.homography!, { x, y, w, h }, page);
 ```
 
-In a browser, load opencv.js yourself and pass it as `{ cv }` (do not `await` the module itself: it has a `then`). Decoding the photo and rendering the page are the caller's job. The fit is checked tile by tile against the page, but a page that differs in a small part (other numbers, one rewritten paragraph) passes: `ok` says where things are, not which version was printed; `agreement` says how much of the page matched. The fit is one homography (a flat page seen at an angle); separating the pen's ink from the print is not built yet.
+In a browser, load opencv.js yourself and pass it as `{ cv }` (do not `await` the module itself: it has a `then`). Decoding the photo and rendering the page are the caller's job. The fit is checked tile by tile against the page, but a page that differs in a few characters passes: `ok` says where things are, not which version was printed. The fit is one homography (a flat page seen at an angle); separating the pen's ink from the print is not built yet.
 
 ## Not yet
 
