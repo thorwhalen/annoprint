@@ -123,7 +123,7 @@ export function frontMatterHtml(set: AnnotationSet): string {
     return `<li><a href="#note-${encodeURIComponent(id)}">${esc(id)}</a>${label(a) === id ? '' : ` ${esc(label(a))}`}</li>`;
   };
   const markdown = (md: string | undefined) => (md ? `<div class="commentary">${renderMarkdown(md)}</div>` : '');
-  const groups = (front.groups ?? []).map((g) => `<h2>${esc(g.title)}</h2>${markdown(g.text)}${g.ids?.length ? `<ul>${g.ids.map(item).join('')}</ul>` : ''}`);
+  const groups = (front.groups ?? []).map((g) => `<h2>${esc(g.title)}</h2>${g.plain ? `<p>${esc(g.plain)}</p>` : ''}${markdown(g.text)}${g.ids?.length ? `<ul>${g.ids.map(item).join('')}</ul>` : ''}`);
   const legend = [...look.categories.values()].map((c) => `<li><span class="cat" style="--c:${c.color};--s:${c.style}">${esc(c.label)}</span></li>`).join('');
   const shapeLegend = [...shapeLook(set).shapes.values()].map((k) => `<li>${glyphHtml(k.glyph)} ${esc(k.label)}</li>`).join('');
   const keyed = legend && shapeLegend; // two keys: say which is which

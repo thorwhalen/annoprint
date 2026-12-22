@@ -3,7 +3,11 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { checkSet } from '../src/capture';
 import { fromMarkdown, toMarkdown } from '../src/markdown';
+import { exportSet } from '../src/operations';
+import { fillReplica } from '../src/replica';
+import { toW3C } from '../src/w3c';
 import { restatus } from '../src/restatus';
 import { AnnotationSet } from '../src/schema';
 
@@ -16,6 +20,48 @@ const categories = [
 const ids: string[] = base.annotations.map((a: { id: string }) => a.id);
 const all = (set: typeof base) => ({ ...set, annotations: set.annotations.map((a: object) => ({ ...a, category: 'open' })) });
 const opts = { categories, by: 'Sam', at: '2026-12-13' };
+
+it('writes the counts per status into the front matter only when asked, and rebuilds them (#23)', () => {
+  const answered = { [ids[0]!]: { status: 'answered' } };
+  const { set } = restatus(all(base), answered, { ...opts, statusCounts: true });
+  expect(set.frontMatter!.groups).toEqual([{ title: 'Status', plain: `Open ${ids.length - 1} · Answered 1`, restatus: true }]);
+  const again = restatus(set, { [ids[1]!]: { status: 'answered' } }, { ...opts, statusCounts: true, countsTitle: 'Now' });
+  expect(again.set.frontMatter!.groups).toEqual([{ title: 'Now', plain: `Open ${ids.length - 2} · Answered 2`, restatus: true }]);
+  expect(restatus(set, {}, opts).set.frontMatter!.groups ?? []).toEqual([]);
+});
+
+it('shows labels in the counts as written, and counts the rest as Other (#23)', async () => {
+  const { frontMatterHtml } = await import('../src/note-html');
+  const odd = [{ id: 'answered', label: '::: details <b>*x*' }];
+  const { set } = restatus(base, { [ids[0]!]: { status: 'answered' } }, { ...opts, categories: odd, statusCounts: true });
+  expect(set.frontMatter!.groups![0]!.plain).toBe(`::: details <b>*x* 1 · Other ${ids.length - 1}`);
+  const html = frontMatterHtml(set);
+  expect(html).toContain('<p>::: details &lt;b&gt;*x* 1 · Other');
+  expect(html).not.toContain('<details');
+});
+
+it('carries the shape key into the W3C export (#25)', () => {
+  const set = AnnotationSet.parse({
+    ...base,
+    shapes: [{ id: 'q', label: 'Question', shape: 'diamond' }],
+    annotations: base.annotations.map((a: object, i: number) => (i ? a : { ...a, shape: 'q' })),
+  });
+  const bodies = [toW3C(set).first.items[0]!].flatMap((item: any) => item.body);
+  expect(bodies).toContainEqual({ type: 'TextualBody', purpose: 'tagging', value: 'Question', 'annoprint:shape': 'diamond' });
+});
+
+it('reports a broken front matter in check, ignores it in Markdown export, and notes it in replica (#24)', async () => {
+  const broken = { ...base, frontMatter: 'text' };
+  const check = checkSet(broken);
+  expect(check.ok).toBe(false);
+  expect(check.problems).toMatchObject([{ reason: 'bad-field', annotation: '*' }]);
+  expect(exportSet(broken, 'md')).toBe(exportSet(base, 'md'));
+  expect(() => exportSet(broken, 'json')).toThrow();
+  expect(() => checkSet({ ...broken, annotations: 'no' })).toThrow();
+  const said: string[] = [];
+  fillReplica('<html><body></body></html>', broken, new Uint8Array(), { warn: (m) => said.push(m) });
+  expect(said).toHaveLength(1);
+});
 
 it('sets the category, adds the answer as a reply, lists what is left and counts', () => {
   const { set, counts, mapped, unlisted } = restatus(
@@ -84,6 +130,11 @@ it('the CLI: restatus, then check, then replica (end to end)', () => {
   expect(JSON.parse(cli('check', join(dir, 'new.json'), '--pdf', pdf).stdout).ok).toBe(true);
   expect(cli('replica', join(dir, 'new.json'), '--pdf', pdf, '--out', join(dir, 'r.html')).status).toBe(0);
   expect(readFileSync(join(dir, 'r.html'), 'utf8')).toContain('Nine is when the team meets.');
+  const titled = cli('restatus', set, answers, '--categories', cats, '--counts-title', 'Now', '--out', join(dir, 'c.json'));
+  expect(titled.status).toBe(0);
+  expect(JSON.parse(readFileSync(join(dir, 'c.json'), 'utf8')).frontMatter.groups[0].title).toBe('Now');
+  const broken = file('broken.json', { ...JSON.parse(readFileSync(join(dir, 'new.json'), 'utf8')), frontMatter: 'text' });
+  expect(JSON.parse(cli('replica', broken, '--pdf', pdf, '--out', join(dir, 'b.html')).stdout).notes).toHaveLength(1);
   // Without --out: the bare set on stdout, so `> new.json` works; the summary on stderr, exit 0.
   const bare = cli('restatus', set, answers, '--categories', file('one.json', [{ id: 'answered', label: 'Answered' }]));
   expect(AnnotationSet.safeParse(JSON.parse(bare.stdout)).success).toBe(true);
