@@ -2,16 +2,21 @@
 // Copyright (c) 2026 Thor Whalen
 /**
  * `registerPhoto`: map a photo of a printed page onto the rendered page (features, then a robust
- * homography), and say how well it fits, so a poor registration is never trusted silently. With
- * it, a mark seen in the photo becomes a box in page fractions, the form `TargetInput.box` takes.
+ * homography), check the warped photo against the page tile by tile, and say how well it fits, so
+ * a poor registration is never trusted silently. With it, a mark seen in the photo becomes a box
+ * in page fractions, the form `TargetInput.box` takes.
  *
  * OpenCV does the work (opencv.js, an optional peer dependency; the `cv` seam takes any build with
- * ORB and `findHomography`), so the same code runs in a browser and in Node. Images are plain
+ * ORB and `findHomography`), so the same code runs in a browser and in Node. In Node it is loaded
+ * by itself; in a browser the caller loads it and passes it, because a bundled `import()` of a
+ * module that has a `then` hangs. Images are plain
  * `{data, width, height}` (RGBA, as a canvas `ImageData`, or one grey byte per pixel): decoding
  * files and rendering the PDF are the caller's job.
  *
- * A homography models a flat page seen at an angle. A curled or folded page fits badly, which
- * shows in the residual.
+ * A homography models a flat page seen at an angle. A curled or folded page, another page with the
+ * same header, or an edited version of the page fits only in places, which the tile check refuses.
+ * A page that differs in a few characters (the same form filled with other numbers) passes: `ok`
+ * says where things are, not that this is the version that was printed.
  */
 
 export interface RasterImage {
@@ -34,35 +39,45 @@ export interface Registration {
   inliers: number;
   /** Distance, in page pixels, between each inlier's mapped point and its match. */
   residual?: { median: number; p90: number };
+  /** The share of the page's printed tiles, among those in the photo, that the warped photo matches in place. */
+  agreement?: number;
 }
 
 export interface RegisterOptions {
-  /** An initialised opencv.js module; default: `@techstark/opencv-js`, loaded on first use. */
+  /** An initialised opencv.js module. Needed in a browser; in Node the default is `@techstark/opencv-js`. */
   cv?: any;
-  /** Fewer inliers than this is not a registration (default 25). */
+  /** Fewer inliers than this is not a registration (default 15). */
   minInliers?: number;
   /** A median residual above this, in page pixels, is not trusted (default 2.5: about a quarter of the x-height of 10 pt text at 150 dpi). */
   maxResidual?: number;
+  /** A lower `agreement` than this is not trusted (default 0.85; marks over the print lower it a little). */
+  minAgreement?: number;
   /** ORB features to detect in each image (default 6000). */
   features?: number;
 }
 
 let loading: Promise<{ cv: any }> | undefined;
 
-/** The default opencv.js, initialised. Wrapped in an object: the module has a `then`, which `await` would follow. */
+/**
+ * The default opencv.js, initialised, in Node. Required rather than imported (no bundler follows
+ * it), and wrapped in an object: the module has a `then`, which `await` would follow.
+ */
 function loadOpenCv(): Promise<{ cv: any }> {
-  return (loading ??= (async () => {
-    let mod: any;
+  loading ??= (async () => {
+    const node = (globalThis as any).process?.getBuiltinModule?.('node:module');
+    if (!node) throw new Error('registerPhoto: pass `cv`, an initialised opencv.js (only Node loads it by itself, from 20.16 on)');
+    let cv: any;
     try {
-      mod = await import('@techstark/opencv-js');
-    } catch {
-      throw new Error('registerPhoto needs opencv.js: `npm install @techstark/opencv-js`, or pass `cv`');
+      cv = node.createRequire(import.meta.url)('@techstark/opencv-js');
+    } catch (cause) {
+      throw new Error('registerPhoto needs opencv.js: `npm install @techstark/opencv-js`, or pass `cv`', { cause });
     }
-    let cv = mod.default ?? mod;
-    if (cv instanceof Promise) cv = await cv;
-    else if (!cv.Mat) await new Promise<void>((resolve) => (cv.onRuntimeInitialized = resolve));
+    if (!cv.Mat) await new Promise<void>((resolve) => (cv.onRuntimeInitialized = () => resolve()));
     return { cv };
-  })());
+  })();
+  // A failure is not remembered: the next call tries again.
+  loading.catch(() => (loading = undefined));
+  return loading;
 }
 
 const channels = ({ data, width, height }: RasterImage): number => {
@@ -104,9 +119,48 @@ const RATIO = 0.8;
 /** The photo is shrunk towards the page's size: features then match across a similar scale, and it is much faster. */
 const PHOTO_SCALE = 1.25;
 
+/** The check's tiles: this many across the page's width, and how far (page pixels) a tile may be off and still agree. */
+const TILES_ACROSS = 8;
+const SEARCH = 12;
+const MAX_SHIFT = 4;
+const MIN_CORRELATION = 0.5;
+/** A tile whose grey levels vary less than this has no print to compare. */
+const MIN_INK = 20;
+const MIN_TILES = 3;
+
+/**
+ * The share of the page's printed tiles that the warped photo shows in the same place. Inliers only
+ * say that some features agree; this looks at the whole page.
+ */
+function agreementOf(cv: any, keep: <T extends { delete(): void }>(m: T) => T, warped: any, seen: any, page: any): { share: number; tiles: number } {
+  const side = Math.max(16, Math.floor(page.cols / TILES_ACROSS));
+  const none = keep(new cv.Mat());
+  let tiles = 0;
+  let agree = 0;
+  for (let y = 0; y + side <= page.rows; y += side) {
+    for (let x = 0; x + side <= page.cols; x += side) {
+      const own = keep(page.roi(new cv.Rect(x, y, side, side)));
+      const mean = keep(new cv.Mat());
+      const spread = keep(new cv.Mat());
+      cv.meanStdDev(own, mean, spread);
+      if (spread.data64F[0] < MIN_INK) continue;
+      const covered = keep(seen.roi(new cv.Rect(x, y, side, side)));
+      if (cv.countNonZero(covered) < 0.95 * side * side) continue;
+      const [left, top] = [Math.max(0, x - SEARCH), Math.max(0, y - SEARCH)];
+      const around = keep(warped.roi(new cv.Rect(left, top, Math.min(page.cols, x + side + SEARCH) - left, Math.min(page.rows, y + side + SEARCH) - top)));
+      const scores = keep(new cv.Mat());
+      cv.matchTemplate(around, own, scores, cv.TM_CCOEFF_NORMED, none);
+      const best = cv.minMaxLoc(scores, none);
+      tiles++;
+      if (best.maxVal >= MIN_CORRELATION && Math.hypot(left + best.maxLoc.x - x, top + best.maxLoc.y - y) <= MAX_SHIFT) agree++;
+    }
+  }
+  return { share: tiles ? agree / tiles : 0, tiles };
+}
+
 /** Map `photo` onto `page` (the page rendered at a known resolution, 150 dpi or so). */
 export async function registerPhoto(photo: RasterImage, page: RasterImage, options: RegisterOptions = {}): Promise<Registration> {
-  const { minInliers = 25, maxResidual = 2.5, features = 6000 } = options;
+  const { minInliers = 15, maxResidual = 2.5, minAgreement = 0.85, features = 6000 } = options;
   const channelsOf = [channels(photo), channels(page)];
   const cv = options.cv ?? (await loadOpenCv()).cv;
   const owned: { delete(): void }[] = [];
@@ -138,7 +192,8 @@ export async function registerPhoto(photo: RasterImage, page: RasterImage, optio
       return { points, descriptors };
     };
     const a = detect(shot);
-    const b = detect(gray(page, channelsOf[1]!));
+    const paper = gray(page, channelsOf[1]!);
+    const b = detect(paper);
     const from: number[] = [];
     const to: number[] = [];
     if (a.descriptors.rows >= 2 && b.descriptors.rows >= 2) {
@@ -181,7 +236,23 @@ export async function registerPhoto(photo: RasterImage, page: RasterImage, optio
     if (inliers < minInliers) return fail(`only ${inliers} features agree on one homography (${minInliers} needed): is this the right page?`, rest);
     if (!residual || residual.median > maxResidual) return fail(`the page does not fit flat: median residual ${residual?.median.toFixed(1)} px (at most ${maxResidual})`, rest);
     if (!keepsShape(homography, photo)) return fail('the fitted mapping folds or mirrors the photo', rest);
-    return { ok: true, matches, ...rest };
+
+    // The same mapping, from the shrunk photo's pixels.
+    const [a0, a1, a2, a3, a4, a5, a6, a7, a8] = homography as [number, number, number, number, number, number, number, number, number];
+    const toPage = keep(cv.matFromArray(3, 3, cv.CV_64F, [a0 / sx, a1 / sy, a2, a3 / sx, a4 / sy, a5, a6 / sx, a7 / sy, a8]));
+    const size = new cv.Size(page.width, page.height);
+    const warped = keep(new cv.Mat());
+    cv.warpPerspective(shot, warped, toPage, size);
+    const all = keep(new cv.Mat(shot.rows, shot.cols, cv.CV_8UC1));
+    all.data.fill(255);
+    const seen = keep(new cv.Mat());
+    cv.warpPerspective(all, seen, toPage, size, cv.INTER_NEAREST);
+    const { share, tiles } = agreementOf(cv, keep, warped, seen, paper);
+    const checked = { ...rest, agreement: share };
+    if (tiles < MIN_TILES) return fail('too little of the printed page is in the photo to check the fit', checked);
+    if (share < minAgreement)
+      return fail(`only ${Math.round(share * 100)}% of the printed page is where the fit puts it: another page or version, or a curled page`, checked);
+    return { ok: true, matches, ...checked };
   } finally {
     for (const m of owned) m.delete();
   }

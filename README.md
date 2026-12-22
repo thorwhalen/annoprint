@@ -69,7 +69,7 @@ const html = await buildReplica(set, bytes);
 | `buildReplica(set, bytes, { notes })` (`--no-notes`) | `'static'`: every note written out below the pages, so a print or PDF keeps them | `'none'` |
 | `anchorSet(draft, pdf, { minQuality })` | 0.75 | stricter or looser approximate matching |
 | where a mark's box comes from | the agent's estimate from the photo (`box`) | `registerPhoto` then `photoBoxToPage` (`annoprint/register`), through the same field |
-| `registerPhoto(photo, page, { cv })` | `@techstark/opencv-js` (optional peer dependency, loaded on first use) | another opencv.js build with ORB and `findHomography` |
+| `registerPhoto(photo, page, { cv })` | `@techstark/opencv-js` (optional peer dependency, loaded on first use in Node) | another opencv.js build with ORB and `findHomography` |
 
 Not seams: the CLI's argument parsing, the replica's layout and palette (see `docs/DESIGN.md`).
 
@@ -85,11 +85,11 @@ Each target keeps several descriptions of the same place, so it survives small c
 import { registerPhoto, photoBoxToPage } from 'annoprint/register';
 
 const r = await registerPhoto(photo, page);   // {data, width, height}: RGBA or grey; `page` rendered at about 150 dpi
-if (!r.ok) console.log(r.reason);             // never used silently: wrong page, curled page, blur
+if (!r.ok) console.log(r.reason);             // never used silently: another page or version, curled page, blur
 else photoBoxToPage(r.homography!, { x, y, w, h }, page);
 ```
 
-Decoding the photo and rendering the page are the caller's job. The fit is one homography (a flat page seen at an angle); separating the pen's ink from the print is not built yet.
+In a browser, load opencv.js yourself and pass it as `{ cv }` (do not `await` the module itself: it has a `then`). Decoding the photo and rendering the page are the caller's job. The fit is checked tile by tile against the page, but a page that differs in a few characters passes: `ok` says where things are, not which version was printed. The fit is one homography (a flat page seen at an angle); separating the pen's ink from the print is not built yet.
 
 ## Not yet
 

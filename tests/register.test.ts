@@ -1,6 +1,4 @@
-import { spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { applyHomography, photoBoxToPage, registerPhoto, type Homography, type RasterImage } from '../src/register';
 
 // Synthetic only: a "page" of random word-like blocks, and a "photo" made by warping it with a known homography.
@@ -65,27 +63,12 @@ const rgba = ({ data, width, height }: RasterImage): RasterImage => {
   return { data: out, width, height };
 };
 
-// Loaded here with `require`: the module has a `then`, which Vitest's `import()` follows for ever.
-// The default loader is checked against the built file, under plain Node, below.
-let cv: any;
-beforeAll(async () => {
-  const mod = createRequire(import.meta.url)('@techstark/opencv-js');
-  if (!mod.Mat) await new Promise<void>((resolve) => (mod.onRuntimeInitialized = () => resolve()));
-  cv = mod;
-}, 30_000);
-
 describe('registerPhoto', () => {
   const original = page(3);
   const shot = photograph(original);
 
-  it('loads opencv.js by itself from the built package', () => {
-    const code = "import('./dist/register.js').then(async ({ registerPhoto }) => { const data = new Uint8Array(200 * 200).fill(200); const i = { data, width: 200, height: 200 }; console.log((await registerPhoto(i, i)).ok); process.exit(0); })";
-    const run = spawnSync(process.execPath, ['-e', code], { encoding: 'utf8', cwd: new URL('..', import.meta.url).pathname, timeout: 30_000 });
-    expect(run.stdout.trim(), run.stderr).toBe('false');
-  }, 40_000);
-
   it('maps the photo back onto the page within two pixels, and says how well it fits', async () => {
-    const r = await registerPhoto(rgba(shot), original, { cv });
+    const r = await registerPhoto(rgba(shot), original);
     expect(r.ok, r.reason).toBe(true);
     expect(r.residual!.median).toBeLessThan(2);
     for (const [u, v] of [[0, 0], [W, 0], [W, H], [0, H], [W / 2, H / 2]] as const) {
@@ -96,15 +79,45 @@ describe('registerPhoto', () => {
   });
 
   it('refuses a photo of another page, and a blank one', async () => {
-    const other = await registerPhoto(shot, page(11), { cv });
+    const other = await registerPhoto(shot, page(11));
     expect(other.ok).toBe(false);
     expect(other.reason).toBeTruthy();
-    const blank = await registerPhoto({ data: new Uint8Array(W * H).fill(200), width: W, height: H }, original, { cv });
+    const blank = await registerPhoto({ data: new Uint8Array(W * H).fill(200), width: W, height: H }, original);
     expect(blank).toMatchObject({ ok: false, inliers: 0 });
   });
 
+  /** `source` with the rows from `from` down replaced by those of `other`, or moved down by `shift`. */
+  const edited = (source: RasterImage, from: number, other?: RasterImage, shift = 0): RasterImage => {
+    const data = Uint8Array.from(source.data);
+    for (let y = from; y < H; y++) for (let x = 0; x < W; x++) data[y * W + x] = other ? other.data[y * W + x]! : y - shift < from ? 245 : source.data[(y - shift) * W + x]!;
+    return { data, width: W, height: H };
+  };
+
+  it('refuses a page with the same header and another body, and a version with lines inserted', async () => {
+    for (const wrong of [edited(original, 240, page(11)), edited(original, 400, undefined, 42)]) {
+      const r = await registerPhoto(shot, wrong);
+      expect(r.ok, `agreement ${r.agreement}`).toBe(false);
+    }
+  });
+
+  it('refuses a curled page', async () => {
+    const data = Uint8Array.from(original.data);
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) data[y * W + x] = original.data[Math.max(0, Math.min(H - 1, Math.round(y - 20 * Math.sin((Math.PI * x) / W)))) * W + x]!;
+    const r = await registerPhoto(photograph({ data, width: W, height: H }), original);
+    expect(r.ok, `agreement ${r.agreement}`).toBe(false);
+  });
+
+  it('takes an upside-down photo, and one of part of the page', async () => {
+    const turned = { ...shot, data: Uint8Array.from(shot.data).reverse() };
+    expect((await registerPhoto(turned, original)).ok).toBe(true);
+    const half = { width: PHOTO.width, height: 900, data: shot.data.slice(0, PHOTO.width * 900) };
+    const part = await registerPhoto(half, original);
+    expect(part.ok, part.reason).toBe(true);
+  });
+
   it('refuses a fit whose residual is above the bar', async () => {
-    const r = await registerPhoto(shot, original, { maxResidual: 0.0001, cv });
+    const r = await registerPhoto(shot, original, { maxResidual: 0.0001 });
     expect(r.ok).toBe(false);
     expect(r.reason).toMatch(/residual/);
   });
