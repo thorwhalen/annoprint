@@ -12,7 +12,7 @@
  *   annoprint replica <set.json> --pdf <pdf> --out F.html  one self-contained HTML page with the annotations (--no-notes: do not write them out below the pages)
  *   annoprint import <file.md> [--pdf <pdf>] [--title T] [--uri U] [--id I] [--page N] [--out F]
  *   annoprint export <set.json> [--format md|w3c|json]
- *   annoprint restatus <set.json> <answers.json> [--categories F] [--by B] [--at D] [--left-title T] [--out F]
+ *   annoprint restatus <set.json> <answers.json> [--categories F] [--by B] [--at D] [--left-title T] [--counts] [--counts-title T] [--out F]
  *   annoprint schema [--input]                             JSON Schema of a set (or of a draft)
  */
 import { readFile, writeFile } from 'node:fs/promises';
@@ -31,7 +31,7 @@ interactive. Every command maps onto one function of the operations list in anno
   annoprint replica <set.json> --pdf <pdf> --out F.html  one self-contained HTML page with the annotations (--no-notes: do not write them out below the pages)
   annoprint import <file.md> [--pdf <pdf>] [--title T] [--uri U] [--id I] [--page N] [--out F]
   annoprint export <set.json> [--format md|w3c|json]
-  annoprint restatus <set.json> <answers.json> [--categories F] [--by B] [--at D] [--left-title T] [--out F]
+  annoprint restatus <set.json> <answers.json> [--categories F] [--by B] [--at D] [--left-title T] [--counts] [--counts-title T] [--out F]
                                                          new statuses from a mapping, the answers as replies, what is left
   annoprint schema [--input]                             JSON Schema of a set (or of a draft)`;
 
@@ -60,6 +60,8 @@ async function main(argv: string[]): Promise<number> {
       by: { type: 'string' },
       at: { type: 'string' },
       'left-title': { type: 'string' },
+      counts: { type: 'boolean' },
+      'counts-title': { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -99,10 +101,16 @@ async function main(argv: string[]): Promise<number> {
       return r.ok ? 0 : 2;
     }
     case 'replica': {
-      const html = await op.replica(await readJson(need(p[0], 'a set (JSON)')), await bytes(need(o.pdf, '--pdf')), { notes: o['no-notes'] ? 'none' : 'static' });
+      // What the page leaves out is said on stderr and kept in the JSON result.
+      const notes: string[] = [];
+      const warn = (m: string) => {
+        notes.push(m);
+        process.stderr.write(`annoprint: ${m}\n`);
+      };
+      const html = await op.replica(await readJson(need(p[0], 'a set (JSON)')), await bytes(need(o.pdf, '--pdf')), { notes: o['no-notes'] ? 'none' : 'static', warn });
       const file = need(o.out, '--out');
       await writeFile(file, html);
-      out({ out: file, bytes: html.length });
+      out({ out: file, bytes: html.length, notes });
       return 0;
     }
     case 'import': {
@@ -123,6 +131,8 @@ async function main(argv: string[]): Promise<number> {
         ...(o.by ? { by: o.by } : {}),
         ...(o.at ? { at: o.at } : {}),
         ...(o['left-title'] ? { leftTitle: o['left-title'] } : {}),
+        ...(o.counts ? { statusCounts: true } : {}),
+        ...(o['counts-title'] ? { countsTitle: o['counts-title'] } : {}),
       });
       const { set, ...summary } = r;
       if (o.out) {

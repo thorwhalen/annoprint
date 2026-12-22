@@ -8,6 +8,7 @@
 import { z } from 'zod';
 import { candidates, resolveTarget } from './anchoring';
 import { anchorSet, checkSet, sha256 } from './capture';
+import { parseDroppingOptional } from './lenient';
 import { fromMarkdown, toMarkdown } from './markdown';
 import { buildReplica, readPdf } from './node-io';
 import { restatus } from './restatus';
@@ -66,8 +67,9 @@ export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 /** A set as Markdown (one section per annotation), W3C Web Annotation JSON-LD, or the set. */
 export function exportSet(set: unknown, format: ExportFormat = 'md') {
+  // Markdown writes no front matter or labels, so a broken one does not stop it.
+  if (format === 'md') return toMarkdown(parseDroppingOptional(set).set);
   const parsed = AnnotationSet.parse(set);
-  if (format === 'md') return toMarkdown(parsed);
   if (format === 'w3c') return toW3C(parsed);
   if (format === 'json') return parsed;
   throw new Error(`unknown format ${String(format)}: ${EXPORT_FORMATS.join(', ')}`);

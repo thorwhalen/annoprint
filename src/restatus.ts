@@ -34,6 +34,10 @@ export interface RestatusOptions {
   at?: string;
   /** The title of the front-matter group that lists what is left. */
   leftTitle?: string;
+  /** Also say, in a front-matter group, how many annotations each status has ("Answered 12 · Open 3"). */
+  statusCounts?: boolean;
+  /** The title of that group (default 'Status'). */
+  countsTitle?: string;
 }
 
 export interface RestatusResult {
@@ -67,7 +71,7 @@ export function restatus(set: unknown, answers: unknown, options: RestatusOption
   if (typeof answers !== 'object' || answers === null || Array.isArray(answers)) throw new Error('the answers must be an object: {annotation id: {status, reply?, followup?}}');
   // Entries, not property lookups: an id such as `constructor` or `__proto__` is just an id.
   const mapping = new Map(Object.entries(answers).map(([id, a]) => [id, RestatusAnswer.parse(a)] as const));
-  const { by: defaultBy = DEFAULT_BY, at = today(), leftTitle = 'What is left' } = options;
+  const { by: defaultBy = DEFAULT_BY, at = today(), leftTitle = 'What is left', statusCounts = false, countsTitle = 'Status' } = options;
   const categories = options.categories ? Categories.parse(options.categories) : parsed.categories ?? [];
   if (!categories.length) throw new Error('the set has no categories: give the category list');
   const known = new Set(categories.map((c) => c.id));
@@ -100,11 +104,14 @@ export function restatus(set: unknown, answers: unknown, options: RestatusOption
   const groups = (parsed.frontMatter?.groups ?? []).filter((g) => g.restatus !== true);
   if (left.length)
     groups.push({ title: leftTitle, text: left.map((a) => `- \`${a.id}\`: ${a.followup}`).join('\n'), ids: left.map((a) => a.id), restatus: true });
+  const counts: Record<string, number> = Object.create(null);
+  for (const a of annotations) counts[a.category ?? ''] = (counts[a.category ?? ''] ?? 0) + 1;
+  // Ours like the group above, so each run rebuilds it, and a run without the option drops it rather than leave it stale.
+  const tally = categories.filter((c) => counts[c.id]).map((c) => `${c.label} ${counts[c.id]}`).join(' · ');
+  if (statusCounts && tally) groups.unshift({ title: countsTitle, text: tally, restatus: true });
   const { groups: _groups, ...otherFront } = parsed.frontMatter ?? {};
   const frontMatter = parsed.frontMatter || groups.length ? { ...otherFront, ...(groups.length ? { groups } : {}) } : undefined;
 
-  const counts: Record<string, number> = Object.create(null);
-  for (const a of annotations) counts[a.category ?? ''] = (counts[a.category ?? ''] ?? 0) + 1;
   const next = AnnotationSet.parse({ ...parsed, categories, annotations, ...(frontMatter ? { frontMatter } : {}) });
   const unlisted = annotations.filter((a) => a.category !== undefined && !known.has(a.category)).map((a) => a.id);
   return { set: next, counts: { ...counts }, mapped: [...mapping.keys()], unlisted };
