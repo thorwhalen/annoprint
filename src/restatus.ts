@@ -108,9 +108,10 @@ export function restatus(set: unknown, answers: unknown, options: RestatusOption
   for (const a of annotations) counts[a.category ?? ''] = (counts[a.category ?? ''] ?? 0) + 1;
   // Ours like the group above, so each run rebuilds it, and a run without the option drops it rather than leave it stale.
   // `plain`, not `text`: labels are not Markdown, and a `*` or `::: details` in one must stay a label.
-  const listed = categories.filter((c) => counts[c.id]);
+  // A set's own list may repeat an id (only `options.categories` is checked): each is counted once.
+  const listed = [...new Map(categories.map((c) => [c.id, c])).values()].filter((c) => counts[c.id]);
   const other = annotations.length - listed.reduce((n, c) => n + counts[c.id]!, 0);
-  const tally = [...listed.map((c) => `${c.label} ${counts[c.id]}`), ...(other ? [`Other ${other}`] : [])].join(' · ');
+  const tally = [...listed.map((c) => `${c.label} ${counts[c.id]}`), ...(other ? [`${listed.some((c) => c.label === 'Other') ? 'Unlisted' : 'Other'} ${other}`] : [])].join(' · ');
   if (statusCounts && tally) groups.unshift({ title: countsTitle, plain: tally, restatus: true });
   const { groups: _groups, ...otherFront } = parsed.frontMatter ?? {};
   const frontMatter = parsed.frontMatter || groups.length ? { ...otherFront, ...(groups.length ? { groups } : {}) } : undefined;

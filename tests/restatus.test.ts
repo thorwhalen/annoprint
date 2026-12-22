@@ -160,3 +160,16 @@ it('treats the same answer as the same despite whitespace', () => {
   const twice = restatus(once, { [ids[0]!]: { status: 'answered', reply: ' Nine is when. ' } }, opts).set;
   expect(twice.annotations[0]!.replies).toHaveLength(1);
 });
+
+it('counts a repeated category id once, and never two "Other"s (#27)', () => {
+  const twice = [{ id: 'answered', label: 'Other' }, { id: 'answered', label: 'Other' }];
+  const set = { ...base, categories: twice };
+  const r = restatus(set, { [ids[0]!]: { status: 'answered' } }, { ...opts, categories: undefined, statusCounts: true });
+  expect(r.set.frontMatter!.groups![0]!.plain).toBe(`Other 1 · Unlisted ${ids.length - 1}`);
+});
+
+it('exports a shape id the key list lacks as such, not as a category (#27)', () => {
+  const set = AnnotationSet.parse({ ...base, shapes: [], annotations: [{ ...base.annotations[0], shape: 'gone' }] });
+  const body = [toW3C(set).first.items[0]!].flatMap((item: any) => item.body);
+  expect(body).toContainEqual({ type: 'TextualBody', purpose: 'tagging', value: 'gone', 'annoprint:shape-id': 'gone' });
+});
