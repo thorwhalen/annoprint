@@ -68,7 +68,8 @@ const html = await buildReplica(set, bytes);
 | `buildReplica(set, bytes, { template })` | `dist/replica-template.html` | your own page using the same `/*DATA*/`, `/*PDF*/` and `<!--NOTES-->` slots |
 | `buildReplica(set, bytes, { notes })` (`--no-notes`) | `'static'`: every note written out below the pages, so a print or PDF keeps them | `'none'` |
 | `anchorSet(draft, pdf, { minQuality })` | 0.75 | stricter or looser approximate matching |
-| where a mark's box comes from | the agent's estimate from the photo (`box`) | photo-to-page registration (planned), through the same field |
+| where a mark's box comes from | the agent's estimate from the photo (`box`) | `registerPhoto` then `photoBoxToPage` (`annoprint/register`), through the same field |
+| `registerPhoto(photo, page, { cv })` | `@techstark/opencv-js` (optional peer dependency, loaded on first use) | another opencv.js build with ORB and `findHomography` |
 
 Not seams: the CLI's argument parsing, the replica's layout and palette (see `docs/DESIGN.md`).
 
@@ -76,9 +77,23 @@ Not seams: the CLI's argument parsing, the replica's layout and palette (see `do
 
 Each target keeps several descriptions of the same place, so it survives small changes to the document and can be checked: the quoted text with up to 32 characters on each side (longer when needed to make it unique), its occurrence on the page, its character position, the page, and its region as fractions of the page. Matching tries the exact text, then the text ignoring spaces (letter-spaced headings), then an approximate match, and between repeats it decides by context, then the `near` hint (printed text just before the mark), then the occurrence, then the mark's position in the photo. The research behind these choices, with references, is in [`docs/research/`](docs/research/): [anchoring and the schema](docs/research/anchoring-and-schema.md), [capturing marks from a photo](docs/research/photo-capture-pipeline.md), [voice verification and the replica](docs/research/voice-verification-and-replica.md).
 
+## Registering a photo
+
+`annoprint/register` maps a photo of a printed page onto the rendered page, so a mark's place in the photo becomes a `box` on the page. Install its engine beside annoprint: `npm install @techstark/opencv-js`.
+
+```ts
+import { registerPhoto, photoBoxToPage } from 'annoprint/register';
+
+const r = await registerPhoto(photo, page);   // {data, width, height}: RGBA or grey; `page` rendered at about 150 dpi
+if (!r.ok) console.log(r.reason);             // never used silently: wrong page, curled page, blur
+else photoBoxToPage(r.homography!, { x, y, w, h }, page);
+```
+
+Decoding the photo and rendering the page are the caller's job. The fit is one homography (a flat page seen at an angle); separating the pen's ink from the print is not built yet.
+
 ## Not yet
 
-- Registering the photo onto the page, and separating the pen's ink from the print. Until then the agent's vision says which words a mark touches and roughly where it is; the anchoring is done on the PDF's text.
+- Separating the pen's ink from the print, and finding the marks from it. The agent's vision still says which words a mark touches; the anchoring is done on the PDF's text.
 - Sources other than PDF (an HTML page, a slide deck).
 
 ## Development
