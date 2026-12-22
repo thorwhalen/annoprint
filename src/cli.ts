@@ -131,7 +131,8 @@ async function main(argv: string[]): Promise<number> {
         ...(o.by ? { by: o.by } : {}),
         ...(o.at ? { at: o.at } : {}),
         ...(o['left-title'] ? { leftTitle: o['left-title'] } : {}),
-        ...(o.counts ? { statusCounts: true } : {}),
+        // A title for the counts asks for them.
+        ...(o.counts || o['counts-title'] ? { statusCounts: true } : {}),
         ...(o['counts-title'] ? { countsTitle: o['counts-title'] } : {}),
       });
       const { set, ...summary } = r;
