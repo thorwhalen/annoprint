@@ -42,6 +42,11 @@ function toW3CAnnotation(set: AnnotationSet, a: Annotation) {
   if (a.commentary) body.push({ type: 'TextualBody', purpose: 'commenting', value: a.commentary, format: 'text/markdown' });
   for (const q of a.questions ?? []) body.push({ type: 'TextualBody', purpose: 'questioning', value: q, format: 'text/plain' });
   if (a.category) body.push({ type: 'TextualBody', purpose: 'tagging', value: set.categories?.find((c) => c.id === a.category)?.label ?? a.category });
+  if (a.shape) {
+    // The second key: a tag like the category, told apart by the glyph it is drawn as.
+    const key = set.shapes?.find((k) => k.id === a.shape);
+    body.push({ type: 'TextualBody', purpose: 'tagging', value: key?.label ?? a.shape, ...(key ? { 'annoprint:shape': key.shape } : {}) });
+  }
   if (a.ocr) body.push({ type: 'TextualBody', purpose: 'annoprint:transcribing', value: a.ocr.text ?? a.ocr.raw, 'annoprint:raw': a.ocr.raw, ...(a.ocr.confidence ? { 'annoprint:confidence': a.ocr.confidence } : {}) });
   for (const r of a.related ?? []) body.push({ type: 'SpecificResource', purpose: 'linking', source: r.url ?? r.doc ?? r.label, ...(r.selector ? { selector: r.selector } : {}), 'annoprint:label': r.label });
   const motivation = a.questions?.length ? 'questioning' : a.commentary || a.ocr ? 'commenting' : (MOTIVATION[a.mark] ?? 'commenting');

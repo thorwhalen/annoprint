@@ -6,6 +6,7 @@
  * Plain functions, JSON in and JSON out, so the CLI, an MCP server or a page can call them alike.
  */
 import { resolveTarget, reanchor } from './anchoring';
+import { parseDroppingOptional } from './lenient';
 import { BOX_MODEL, TEXT_MODEL } from './pdf';
 import type { PdfText, PageText } from './pdf';
 import { AnnotationSet, AnnotationSetInput, SCHEMA_ID, type Annotation, type AnnotationSetInput as SetInput, type Target } from './schema';
@@ -88,8 +89,8 @@ export function anchorSet(input: unknown, pdf: PdfText, { minQuality = 0.75 } = 
  * approximately because the page changed), every annotation complete enough to show.
  */
 export function checkSet(input: unknown, pdf?: PdfText): { ok: boolean; problems: Problem[]; warnings: Problem[] } {
-  const set = AnnotationSet.parse(input);
-  const problems: Problem[] = [];
+  const { set, dropped } = parseDroppingOptional(input);
+  const problems: Problem[] = dropped.map((d) => ({ annotation: '*', target: -1, reason: 'bad-field', message: `${d.field} is not the right shape, so a replica leaves it out: ${d.why}` }));
   const warnings: Problem[] = [];
   const ids = new Set<string>();
   for (const a of set.annotations) {

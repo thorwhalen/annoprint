@@ -149,7 +149,7 @@ export const FrontMatter = z
   .looseObject({
     text: z.string().optional().describe('Markdown: an introduction.'),
     groups: z
-      .array(z.looseObject({ title: z.string(), text: z.string().optional().describe('Markdown.'), ids: z.array(z.string()).optional().describe('Ids of annotations in this set, shown as links.') }))
+      .array(z.looseObject({ title: z.string(), plain: z.string().optional().describe('Plain text, shown as written.'), text: z.string().optional().describe('Markdown.'), ids: z.array(z.string()).optional().describe('Ids of annotations in this set, shown as links.') }))
       .optional()
       .describe('Named lists of annotations ("review these first", a theme).'),
   })
