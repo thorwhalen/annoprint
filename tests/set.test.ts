@@ -63,6 +63,14 @@ it('keeps what was written on a target, anchored or not, however often it is anc
   expect(ambiguous).toEqual({ ...targets[1], quote: { exact: 'Why it' } });
   expect(missing).toEqual(targets[2]);
   expect(anchorSet(once.set, pdf).set).toEqual(once.set);
+
+  // An anchored target given another quote and box: what was computed for the old words goes.
+  const box = { x: 0.5, y: 0.5, w: 0.1, h: 0.1 };
+  const edited = { ...anchored!, quote: { exact: 'not printed anywhere here' }, box };
+  const [left] = anchorSet({ ...draft, annotations: [{ id: 'A1', mark: 'arrow', targets: [edited] }] }, pdf).set.annotations[0]!.targets;
+  expect(left).toMatchObject({ box, note: 'the box, not the line', quote: { exact: 'not printed anywhere here' } });
+  expect(left!.rects).toBeUndefined();
+  expect(left!.unique).toBeUndefined();
 });
 
 it('checks a set against its PDF and against a changed one', () => {

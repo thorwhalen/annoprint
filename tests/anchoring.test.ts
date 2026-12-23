@@ -94,6 +94,10 @@ group('what was written on a target', () => {
     const written = { page: 1, box: { x: 0.7, y: 0.4, w: 0.2, h: 0.05 }, role: 'from' as const, note: 'the empty corner', pen: 'red' };
     const r = resolveTarget(pdf.pages, written);
     expect(r.ok && r.target).toEqual(written);
+    // Once anchored to words, now a region: the old words' place must not be drawn instead of the new box.
+    const was = { ...written, rects: [{ x: 0, y: 0, w: 1, h: 0.1 }], unique: 'old words', position: { start: 0, end: 3 } };
+    const again = resolveTarget(pdf.pages, was);
+    expect(again.ok && again.target).toEqual(written);
   });
 });
 

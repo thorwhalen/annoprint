@@ -49,7 +49,7 @@ export const Target = z
     rects: z.array(Box).optional().describe('One box per line of the quoted text, for drawing highlights.'),
     unique: z.string().optional().describe('The shortest window of whole words around `exact` that occurs once on the page: a human-readable key, verified unique when it was computed.'),
     role: z.enum(['from', 'to']).optional().describe('For an arrow or connector: which end this target is.'),
-    near: z.string().optional().describe('Printed text close before the mark, as written before anchoring: picks between repeated quotes.'),
+    near: z.string().optional().describe('Printed text close before the mark, as written: picks between repeated quotes. Kept only while the target is not anchored.'),
     note: z.string().optional().describe('A remark on where the mark is or what it covers, by the person who made it ("the box in the margin, not the heading").'),
   })
   .describe('Where an annotation points: a page, and the marked text or region on it.');
@@ -187,6 +187,7 @@ export const TargetInput = z
     position: Position.optional(),
     box: Box.optional().describe('Where the mark is, read from the photo; required when there is no quote.'),
     role: z.enum(['from', 'to']).optional(),
+    note: Target.shape.note,
   })
   .refine((t) => t.quote !== undefined || t.box !== undefined, { message: 'a target needs a quote or a box' });
 
