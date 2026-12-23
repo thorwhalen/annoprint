@@ -5,7 +5,7 @@
  *
  * Plain functions, JSON in and JSON out, so the CLI, an MCP server or a page can call them alike.
  */
-import { resolveTarget, reanchor } from './anchoring';
+import { resolveTarget, reanchor, withoutComputed } from './anchoring';
 import { parseDroppingOptional } from './lenient';
 import { BOX_MODEL, TEXT_MODEL } from './pdf';
 import type { PdfText, PageText } from './pdf';
@@ -69,9 +69,9 @@ export function anchorSet(input: unknown, pdf: PdfText, { minQuality = 0.75 } = 
         return r.target;
       }
       problems.push({ annotation: a.id, target: j, reason: r.reason, message: r.message, ...(r.candidates ? { candidates: r.candidates } : {}) });
-      // Keep what was written, in the anchored shape, so the set stays valid and the reading is kept.
-      const q = typeof t.quote === 'string' ? { exact: t.quote } : t.quote;
-      return { page: t.page, ...(q ? { quote: q } : {}), ...(t.box ? { box: t.box } : {}) };
+      // Keep all that was written, with the quote in the anchored shape so the set stays valid.
+      const { quote, ...written } = withoutComputed(t);
+      return { ...written, ...(quote === undefined ? {} : { quote: typeof quote === 'string' ? { exact: quote } : quote }) };
     });
     return { ...a, order: a.order ?? i + 1, targets };
   });

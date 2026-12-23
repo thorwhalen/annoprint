@@ -70,6 +70,37 @@ group('characters outside the basic plane', () => {
   });
 });
 
+group('what was written on a target', () => {
+  it('is kept when the target is anchored, and what is computed is replaced', () => {
+    const r = resolveTarget(pdf.pages, {
+      page: 1,
+      quote: { exact: 'share it before nine', prefix: 'stale', checkedBy: 'Sam' },
+      role: 'to',
+      note: 'the line, not the heading',
+      pen: 'green',
+      unique: 'stale',
+      rects: [{ x: 0, y: 0, w: 1, h: 1 }],
+      position: { start: 0, end: 3 },
+    });
+    if (!r.ok) throw new Error(r.message);
+    expect(r.target).toMatchObject({ role: 'to', note: 'the line, not the heading', pen: 'green', unique: 'share it before nine' });
+    expect(r.target.quote).toMatchObject({ checkedBy: 'Sam', exact: 'share it before nine' });
+    expect(r.target.quote!.prefix).not.toBe('stale');
+    expect(r.target.position!.start).toBe(at(page, 'share it before nine'));
+    expect(r.target.rects![0]!.w).toBeLessThan(1);
+  });
+
+  it('is kept on a region with no text', () => {
+    const written = { page: 1, box: { x: 0.7, y: 0.4, w: 0.2, h: 0.05 }, role: 'from' as const, note: 'the empty corner', pen: 'red' };
+    const r = resolveTarget(pdf.pages, written);
+    expect(r.ok && r.target).toEqual(written);
+    // Once anchored to words, now a region: the old words' place must not be drawn instead of the new box.
+    const was = { ...written, rects: [{ x: 0, y: 0, w: 1, h: 0.1 }], unique: 'old words', position: { start: 0, end: 3 } };
+    const again = resolveTarget(pdf.pages, was);
+    expect(again.ok && again.target).toEqual(written);
+  });
+});
+
 group('finding a quote', () => {
   it('finds a unique quote and says so', () => {
     const r = resolveTarget(pdf.pages, { page: 1, quote: 'share it before nine' });

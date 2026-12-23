@@ -192,13 +192,30 @@ export function describe(page: PageText, start: number, end: number): Quote {
   }
 }
 
-/** Resolve one target the agent wrote into a fully anchored target. */
+/** The keys `describe` computes for a quote; any other key on one is the writer's. */
+const COMPUTED_QUOTE_KEYS: readonly string[] = ['exact', 'prefix', 'suffix', 'occurrence'];
+
+/**
+ * A target without what an earlier anchoring computed for drawing it (`rects`, `unique`): they
+ * describe the passage it had then, and a viewer would draw them before a box written since.
+ */
+export function withoutComputed(input: TargetInput): TargetInput {
+  const { rects: _rects, unique: _unique, ...written } = input;
+  return written as TargetInput;
+}
+
+/**
+ * Resolve one target the agent wrote into a fully anchored target. What anchoring computes (quote,
+ * position, box, rects, unique) replaces what was there, and a `near` hint has done its work;
+ * everything else on the target is kept as written.
+ */
 export function resolveTarget(pages: PageText[], input: TargetInput, { minQuality = 0.75 } = {}): Resolution {
   const page = pages.find((p) => p.n === input.page);
   if (!page) return { ok: false, reason: 'no-page', message: `page ${input.page} is not in the document (it has ${pages.length})` };
   if (input.quote === undefined) {
     // A region with no text: keep the box the agent read from the photo.
-    return { ok: true, target: { page: page.n, box: input.box!, ...(input.role ? { role: input.role } : {}) }, how: 'exact', quality: 1, decidedBy: 'box-only' };
+    const { quote: _none, position: _stale, ...written } = withoutComputed(input);
+    return { ok: true, target: { ...written, box: input.box! }, how: 'exact', quality: 1, decidedBy: 'box-only' };
   }
   const exactIn = typeof input.quote === 'string' ? input.quote : input.quote.exact;
   const cands = candidates(page, exactIn, { minQuality });
@@ -218,10 +235,12 @@ export function resolveTarget(pages: PageText[], input: TargetInput, { minQualit
   const rects = boxesOf(page, pick.start, pick.end);
   const box = unionBox(rects);
   const unique = uniqueWindow(page, pick.start, pick.end);
+  const { quote: _quote, position: _position, box: _box, near: _near, ...written } = withoutComputed(input);
+  const writtenOnQuote = typeof input.quote === 'object' ? Object.entries(input.quote).filter(([k]) => !COMPUTED_QUOTE_KEYS.includes(k)) : [];
   const target: Target = {
+    ...written,
     page: page.n,
-    ...(input.role ? { role: input.role } : {}),
-    quote,
+    quote: { ...Object.fromEntries(writtenOnQuote), ...quote },
     position: { start: pick.start, end: pick.end },
     ...(box ? { box: round(box) } : input.box ? { box: input.box } : {}),
     ...(rects.length ? { rects: rects.map(round) } : {}),
