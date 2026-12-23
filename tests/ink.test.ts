@@ -161,6 +161,14 @@ describe('inkMask', () => {
     expect(Math.min(found, right)).toBeGreaterThan(0.95);
   });
 
+  it('does not take a reflection for ink: it adds light, and ink only takes it away', () => {
+    const { sheet, drawn } = draw(plain, MARKS, RED);
+    const photo = shoot(sheet, { light: [1, 0.9, 0.72] });
+    for (let y = 1000; y < 1300; y++) for (let x = 500; x < 900; x++) for (let c = 0; c < 3; c++) photo.data[4 * (y * PHOTO.width + x) + c]! += 40;
+    const { found, right } = score(inkMask(photo, plain, known).mask, drawn);
+    expect(Math.min(found, right)).toBeGreaterThan(0.95);
+  });
+
   it.each([
     ['a pale colour, printed stronger', [212, 222, 238], [180, 205, 238]],
     ['red, printed a little towards orange', [225, 120, 125], [225, 126, 119]],

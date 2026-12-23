@@ -5,7 +5,7 @@
  * `registerPhoto` has mapped onto the page.
  *
  * It goes by colour, so it keeps what is written over the print, which a difference with the page
- * loses. A black or grey pen on black print is not seen at all. What is coloured on the page itself
+ * loses. A black, grey or navy pen is not seen at all, nor a highlighter over half of the page. What is coloured on the page itself
  * is left out, and with it a pen of the same colour there. A lens that shifts red against blue by a
  * whole page pixel or so leaves false ink along the print.
  *
