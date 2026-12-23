@@ -40,7 +40,7 @@ export interface PageText {
   height: number;
   /** The page's text in canonical order (not folded). */
   text: string;
-  /** For each char of `text`: its box as [x0, y0, x1, y1] fractions, top-left origin; a joining space gets a zero-width box at the end of the run before it. */
+  /** For each UTF-16 code unit of `text` (what `position` counts; both halves of an emoji or a math italic letter have the letter's box): its box as [x0, y0, x1, y1] fractions, top-left origin; a joining space gets a zero-width box at the end of the run before it. */
   boxes: Float32Array;
 }
 
@@ -64,7 +64,8 @@ export function pageFromItems(n: number, width: number, height: number, items: I
   const boxes: number[] = [];
   const pushChar = (ch: string, x0: number, y0: number, x1: number, y1: number) => {
     text += ch;
-    boxes.push(x0 / width, 1 - y1 / height, x1 / width, 1 - y0 / height);
+    // Offsets count code units, and a character outside the basic plane is two of them.
+    for (let unit = 0; unit < ch.length; unit++) boxes.push(x0 / width, 1 - y1 / height, x1 / width, 1 - y0 / height);
   };
   let lastEnd: [number, number, number] = [0, 0, 0];
   const space = () => {
