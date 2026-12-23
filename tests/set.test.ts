@@ -49,6 +49,22 @@ it('anchors a draft set, keeping what it cannot anchor and saying why', () => {
   expect(AnnotationSet.safeParse({ ...verified, annotations: [{ ...verified.annotations[0], ocr: { raw: 'x', confidence: 'verified-by-voice' } }] }).success).toBe(false);
 });
 
+it('keeps what was written on a target, anchored or not, however often it is anchored', () => {
+  const position = { start: 5, end: 11 };
+  const targets = [
+    { page: 1, quote: 'Name an owner', role: 'from' as const, note: 'the box, not the line', pen: 'green' },
+    { page: 1, quote: 'Why it', role: 'to' as const, near: 'nowhere on the page', note: 'the second one?', pen: 'red' },
+    { page: 1, quote: { exact: 'not printed anywhere here', suffix: ' at all' }, near: 'Review', position },
+  ];
+  const once = anchorSet({ ...draft, annotations: [{ id: 'A1', mark: 'arrow', targets }] }, pdf);
+  expect(once.problems.map((p) => p.reason)).toEqual(['ambiguous', 'not-found']);
+  const [anchored, ambiguous, missing] = once.set.annotations[0]!.targets;
+  expect(anchored).toMatchObject({ role: 'from', note: 'the box, not the line', pen: 'green', unique: 'Name an owner' });
+  expect(ambiguous).toEqual({ ...targets[1], quote: { exact: 'Why it' } });
+  expect(missing).toEqual(targets[2]);
+  expect(anchorSet(once.set, pdf).set).toEqual(once.set);
+});
+
 it('checks a set against its PDF and against a changed one', () => {
   const { set } = anchorSet({ ...draft, annotations: draft.annotations.slice(0, 4) }, pdf);
   expect(checkSet(set, pdf)).toMatchObject({ ok: true, problems: [] });
