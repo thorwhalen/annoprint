@@ -162,11 +162,9 @@ describe('inkMask', () => {
   });
 
   it('does not take a reflection for ink: it adds light, and ink only takes it away', () => {
-    const { sheet, drawn } = draw(plain, MARKS, RED);
-    const photo = shoot(sheet, { light: [1, 0.9, 0.72] });
-    for (let y = 1000; y < 1300; y++) for (let x = 500; x < 900; x++) for (let c = 0; c < 3; c++) photo.data[4 * (y * PHOTO.width + x) + c]! += 40;
-    const { found, right } = score(inkMask(photo, plain, known).mask, drawn);
-    expect(Math.min(found, right)).toBeGreaterThan(0.95);
+    const photo = shoot(plain, { light: [1, 0.8, 0.5] });
+    for (let y = 700; y < 1100; y++) for (let x = 400; x < 1000; x++) for (let c = 0, i = 4 * (y * PHOTO.width + x); c < 3; c++) photo.data[i + c] = Math.min(255, photo.data[i + c]! + 60);
+    expect(count(inkMask(photo, plain, known).mask)).toBe(0);
   });
 
   it.each([
