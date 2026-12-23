@@ -288,6 +288,19 @@ describe('registerPhoto, on a form whose labels are hard to read', SLOW, () => {
     expect(r.ok, `agreement ${r.agreement}`).toBe(false);
   });
 
+  it('refuses when every other one is inked over and another stands there on the page', async () => {
+    const odd = (n: number) => n % 2 === 1;
+    const other = form(3, 8).data;
+    const r = await registerPhoto(photograph(labels(form(3, 5), odd, (data, at) => (data[at] = 20))), labels(form(3, 5), odd, (data, at) => (data[at] = other[at]!)));
+    expect(r.ok, `agreement ${r.agreement}`).toBe(false);
+  });
+
+  it('refuses others that are too pale to compare', async () => {
+    const pale = (source: RasterImage) => labels(source, every, (data, at) => (data[at] = data[at] === 20 ? 224 : data[at]!));
+    const r = await registerPhoto(photograph(pale(form(3, 5))), pale(form(3, 8)));
+    expect(r.ok, `agreement ${r.agreement}`).toBe(false);
+  });
+
   it('refuses when some next to each other are inked over and others stand there on the page', async () => {
     const some = (n: number) => n > 6 && n < 12;
     const other = form(3, 8).data;
@@ -318,9 +331,10 @@ describe('registerPhoto, on a page of boxes to tick', SLOW, () => {
   it('refuses one with another label here and there: all the boxes count as one', async () => {
     const data = Uint8Array.from(original.data);
     const other = boxes(3, 8).data;
-    for (let y = 140, n = 0; y < H - 40; y += 28, n++) if (n % 3 === 1) for (let v = y - 10; v < y - 1; v++) data.set(other.subarray(v * W, v * W + 200), v * W);
+    for (let y = 140, n = 0; y < H - 40; y += 28, n++) if (n % 2) for (let v = y - 10; v < y - 1; v++) data.set(other.subarray(v * W + 38, v * W + 95), v * W + 38);
     const r = await registerPhoto(photograph(original), { ...original, data });
     expect(r.ok, `agreement ${r.agreement}`).toBe(false);
+    expect(r.agreement).toBeLessThan(0.85);
   });
 
   it('refuses one with other labels: the boxes, which are all alike, do not outvote them', async () => {

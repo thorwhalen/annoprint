@@ -146,7 +146,7 @@ const [THUMB, MAY_BE_SAME] = [[24, 2], 0.75] as const;
 /** A word whose ink is there to this share, but does not match, may be written over: it does not count in the agreement. */
 const HIDDEN = 0.9;
 /** More of the words than this written over, and the page cannot be told: a blurred word covers a shorter one too. */
-const MAX_HIDDEN = 0.25;
+const MAX_HIDDEN = 0.2;
 /** Ink that is there is at least this dark, as a share of how dark the page's own is in the photo. */
 const INK_THERE = 0.4;
 /** A word, or the end of a rule, whose grey levels, with the paper just around it, vary less than this is not compared. */
@@ -197,9 +197,9 @@ interface Print {
   /** The page, blurred by each of `BLURS`. */
   soft: any[];
   marks: Mark[];
-  /** The side of a cell, and the middle of each one that holds print, with whether there is text in it. */
+  /** The side of a cell, and the middle of each one that holds print. */
   side: number;
-  cells: { at: [number, number]; text: boolean }[];
+  cells: [number, number][];
 }
 
 const centre = (m: { x: number; y: number; width: number; height: number }): [number, number] => [m.x + m.width / 2, m.y + m.height / 2];
@@ -237,7 +237,7 @@ function printOf(cv: any, keep: Keep, page: any): Print {
     return out;
   });
   const marks: Mark[] = [];
-  const cells: Print['cells'] = [];
+  const cells: [number, number][] = [];
   scoped((own) => {
     const ink = own(new cv.Mat());
     cv.adaptiveThreshold(page, ink, 255, cv.ADAPTIVE_THRESH_MEAN_C, cv.THRESH_BINARY_INV, 2 * Math.floor(side / 4) + 1, 15);
@@ -290,8 +290,7 @@ function printOf(cv: any, keep: Keep, page: any): Print {
 
     for (let y = 0; y < page.rows; y += side) for (let x = 0; x < page.cols; x += side) {
       const cell = inside(x, y, x + side, y + side);
-      const holds = (m: any) => cv.countNonZero(own(m.roi(rect(cell)))) >= MIN_MASK;
-      if (holds(ink)) cells.push({ at: centre(cell), text: holds(text) });
+      if (cv.countNonZero(own(ink.roi(rect(cell)))) >= MIN_MASK) cells.push(centre(cell));
     }
   });
   // What looks the same all over the page (boxes to tick, dots, a column of "Yes") is one thing.
@@ -604,12 +603,12 @@ export async function registerPhoto(photo: RasterImage, page: RasterImage, optio
       const some = near.filter((a, i) => near.findIndex((b) => b.mark.kind === a.mark.kind) === i).slice(0, NEAREST);
       if (some.reduce((odd, a) => odd + (a.agrees ? 0 : a.hidden ? MAYBE_ODD : 1), 0) > MAX_ODD) return fail(`the words around (${Math.round(at[0])}, ${Math.round(at[1])}) on the page are not those in the photo: another version?`, checked);
     }
-    const covered = print.cells.filter(({ at }) => {
-      const [u, v] = applyHomography(toPhoto(best.homography), ...at);
+    const covered = print.cells.filter(([x, y]) => {
+      const [u, v] = applyHomography(toPhoto(best.homography), x, y);
       return u >= 0 && v >= 0 && u < photo.width && v < photo.height;
     });
-    const unsure = covered.find((c) => !inPlace.some((t) => (t.mark.word || !c.text) && apart(centre(t.mark), c.at) <= REACH * print.side));
-    if (unsure) return fail(`nothing printed near (${Math.round(unsure.at[0])}, ${Math.round(unsure.at[1])}) on the page can be checked against the photo`, checked);
+    const unsure = covered.find((c) => !inPlace.some((t) => apart(centre(t.mark), c) <= REACH * print.side));
+    if (unsure) return fail(`nothing printed near (${Math.round(unsure[0])}, ${Math.round(unsure[1])}) on the page can be checked against the photo`, checked);
     return { ok: true, ...checked };
   });
 }
