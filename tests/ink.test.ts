@@ -131,6 +131,48 @@ describe('inkMask', () => {
     expect(count(of({}))).toBeGreaterThan(count(of({ pen: BLUE })) + 100);
   });
 
+  it('works on tinted paper', () => {
+    const cream = { ...plain, data: plain.data.map((v, i) => (i % 4 === 3 ? 255 : (v * [1, 0.95, 0.78, 1][i % 4]!))) };
+    const { sheet, drawn } = draw(cream, MARKS, BLUE);
+    const { found, right } = score(inkMask(shoot(sheet), cream, known).mask, drawn);
+    expect(Math.min(found, right)).toBeGreaterThan(0.95);
+    expect(count(inkMask(shoot(cream), cream, known).mask)).toBe(0);
+  });
+
+  it('finds a thin line of a dark blue pen', () => {
+    const { sheet, drawn } = draw(plain, [MARKS[0]!, MARKS[3]!], [25, 35, 95], 2);
+    const { found, right } = score(inkMask(shoot(sheet), plain, known).mask, drawn);
+    expect(Math.min(found, right)).toBeGreaterThan(0.9);
+  });
+
+  it('keeps ink over text that is drawn for the subpixels of a screen, whose edges are coloured', () => {
+    const screen = { ...plain, data: Uint8Array.from(plain.data) };
+    for (let i = 4; i < screen.data.length - 4; i += 4) (screen.data[i] = (2 * plain.data[i]! + plain.data[i - 4]!) / 3), (screen.data[i + 2] = (2 * plain.data[i + 2]! + plain.data[i + 6]!) / 3);
+    const { sheet, drawn } = draw(screen, MARKS, BLUE);
+    const { found, right } = score(inkMask(shoot(sheet), screen, known).mask, drawn);
+    expect(Math.min(found, right)).toBeGreaterThan(0.9);
+  });
+
+  it('does not take a shadow for ink, when the light in it is of another colour', () => {
+    const photo = shoot(draw(plain, MARKS, RED).sheet);
+    const { drawn } = draw(plain, MARKS, RED);
+    for (let y = 0; y < PHOTO.height; y++) for (let x = 0; x < 600; x++) for (let c = 0; c < 3; c++) photo.data[4 * (y * PHOTO.width + x) + c]! *= 1 - [0.5, 0.42, 0.3][c]! * Math.min(1, (600 - x) / 20);
+    const { found, right } = score(inkMask(photo, plain, known).mask, drawn);
+    expect(Math.min(found, right)).toBeGreaterThan(0.95);
+  });
+
+  it.each([
+    ['a pale colour, printed stronger', [212, 222, 238], [180, 205, 238]],
+    ['red, printed a little towards orange', [225, 120, 125], [225, 126, 119]],
+  ])('leaves out what is coloured on the page: %s', (_, drawn, printed) => {
+    const band = (colour: number[]): RasterImage => {
+      const data = Uint8Array.from(plain.data);
+      for (let y = 300; y < 330; y++) for (let x = 40; x < 560; x++) for (let c = 0; c < 3; c++) data[4 * (y * W + x) + c] = colour[c]!;
+      return { ...plain, data };
+    };
+    expect(count(inkMask(shoot(band(printed)), band(drawn), known).mask)).toBe(0);
+  });
+
   it('says how much of the page is in the photo, and nothing about the rest', () => {
     const { sheet } = draw(plain, MARKS, BLUE);
     const whole = shoot(sheet);
