@@ -89,7 +89,7 @@ if (!r.ok) console.log(r.reason);             // never used silently: another pa
 else photoBoxToPage(r.homography!, { x, y, w, h }, page);
 ```
 
-In a browser, load opencv.js yourself and pass it as `{ cv }` (do not `await` the module itself: it has a `then`). Decoding the photo and rendering the page are the caller's job. The fit is checked tile by tile against the page, but a page that differs in a few characters passes: `ok` says where things are, not which version was printed. A ruled form (a table or fill-in lines) may be refused although the photo is right. The fit is one homography (a flat page seen at an angle); separating the pen's ink from the print is not built yet.
+In a browser, load opencv.js yourself and pass it as `{ cv }` (do not `await` the module itself: it has a `then`). Decoding the photo and rendering the page are the caller's job. The fit is checked tile by tile against the page, but a page that differs in a few characters passes: `ok` says where things are, not which version was printed. On a ruled form (a table or fill-in lines) the text decides: its labels and headings must be where they should, since the rules look the same on another page. With almost no text on it, the right page may still be refused. The fit is one homography (a flat page seen at an angle); separating the pen's ink from the print is not built yet.
 
 ## Not yet
 
