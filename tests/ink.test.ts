@@ -31,7 +31,7 @@ function draw(sheet: RasterImage, lines: [number, number][][], colour: Colour, t
   return { sheet: { ...sheet, data }, drawn };
 }
 
-/** A photo in colour, under light of a colour, with a shadow over one side and noise. */
+/** A photo in colour, under light of a colour, with a shadow over one side (its edge a little soft, as shadows have) and noise. */
 function shoot(source: RasterImage, { light = [1, 1, 1] as Colour, noise = 10 } = {}): RasterImage {
   const back = invertHomography(TRUE);
   const data = new Uint8Array(4 * PHOTO.width * PHOTO.height).fill(255);
@@ -42,7 +42,7 @@ function shoot(source: RasterImage, { light = [1, 1, 1] as Colour, noise = 10 } 
       const on = u >= 0 && v >= 0 && u < W - 1 && v < H - 1;
       const [i, j] = [Math.floor(u), Math.floor(v)];
       const [fu, fv] = [u - i, v - j];
-      const shade = (0.95 - (0.25 * x) / PHOTO.width) * (x + y / 2 > 1500 ? 0.6 : 1);
+      const shade = (0.95 - (0.25 * x) / PHOTO.width) * (1 - 0.4 * Math.max(0, Math.min(1, (x + y / 2 - 1490) / 20)));
       for (let c = 0; c < 3; c++) {
         const at = (du: number, dv: number) => source.data[4 * ((j + dv) * W + i + du) + c]!;
         const value = on ? at(0, 0) * (1 - fu) * (1 - fv) + at(1, 0) * fu * (1 - fv) + at(0, 1) * (1 - fu) * fv + at(1, 1) * fu * fv : [120, 85, 60][c]!;
