@@ -21,7 +21,8 @@
  * On a form or a table most print is rules, which look alike from row to row. So the first features
  * found may all be in the heading: they are matched again in the photo laid straight, each only with
  * those near it. And what is checked is what fits in one place only: each word (one that comes back
- * all over the page counts once), then the ends of the rules, which another page may share.
+ * all over the page counts once), then the ends of the rules, which another page may share. A word
+ * written over may be another one, so only a few may be.
  */
 
 export interface RasterImage {
