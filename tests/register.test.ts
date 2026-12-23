@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { applyHomography, photoBoxToPage, registerPhoto, type Homography, type RasterImage } from '../src/register';
 
 // Synthetic only: a "page" of random word-like blocks, and a "photo" made by warping it with a known homography.
@@ -63,7 +63,13 @@ const rgba = ({ data, width, height }: RasterImage): RasterImage => {
   return { data: out, width, height };
 };
 
-describe('registerPhoto', () => {
+// OpenCV works without a pause: between tests, let the worker answer the runner, which gives up after a minute.
+afterEach(() => new Promise<void>((resolve) => setTimeout(resolve)));
+
+/** A page that does not match is looked at several times: seconds on a busy machine. */
+const SLOW = { timeout: 30_000 };
+
+describe('registerPhoto', SLOW, () => {
   const original = page(3);
   const shot = photograph(original);
 
@@ -93,11 +99,12 @@ describe('registerPhoto', () => {
     return { data, width: W, height: H };
   };
 
-  it('refuses a page with the same header and another body, and a version with lines inserted', async () => {
-    for (const wrong of [edited(original, 240, page(11)), edited(original, 400, undefined, 42)]) {
-      const r = await registerPhoto(shot, wrong);
-      expect(r.ok, `agreement ${r.agreement}`).toBe(false);
-    }
+  it.each([
+    ['a page with the same header and another body', edited(original, 240, page(11))],
+    ['a version with lines inserted', edited(original, 400, undefined, 42)],
+  ])('refuses %s', async (_, wrong) => {
+    const r = await registerPhoto(shot, wrong);
+    expect(r.ok, `agreement ${r.agreement}`).toBe(false);
   });
 
   it('refuses a curled page', async () => {
@@ -159,7 +166,7 @@ function filled(source: RasterImage, seed: number): RasterImage {
   return { ...source, data };
 }
 
-describe('registerPhoto, on a form that is mostly ruled lines', () => {
+describe('registerPhoto, on a form that is mostly ruled lines', SLOW, () => {
   const original = form(3, 5);
 
   it('takes the right one, blank or written on', async () => {
@@ -194,11 +201,72 @@ describe('registerPhoto, on a form that is mostly ruled lines', () => {
     expect(r.ok, `agreement ${r.agreement}`).toBe(false);
   });
 
+  /** `source` with the rows from the `n`th on one further down, and a row of `other` in the gap. */
+  const inserted = (source: RasterImage, n: number, other: RasterImage, pitch = 36): RasterImage => {
+    const data = Uint8Array.from(source.data);
+    const top = 140 - pitch / 2 + n * pitch;
+    data.copyWithin((top + pitch) * W, top * W, (H - pitch) * W);
+    data.set(other.data.subarray(top * W, (top + pitch) * W), top * W);
+    return { ...source, data };
+  };
+
+  it.each([4, 9, 14])('refuses a version with a row more after row %i', async (n) => {
+    const r = await registerPhoto(photograph(original), inserted(original, n, form(3, 8)));
+    expect(r.ok, `agreement ${r.agreement}`).toBe(false);
+  });
+
+  it('takes one whose labels are partly struck through, and refuses another struck the same', async () => {
+    const struck = (source: RasterImage): RasterImage => {
+      const data = Uint8Array.from(source.data);
+      for (const row of [2, 5, 6, 11]) for (let x = 36; x < 190; x++) for (const d of [0, 1]) data[(140 + 36 * row - 6 + d + Math.round(Math.sin(x / 9))) * W + x] = 40;
+      return { ...source, data };
+    };
+    const right = await registerPhoto(photograph(struck(original)), original);
+    expect(right.ok, right.reason).toBe(true);
+    const wrong = await registerPhoto(photograph(struck(original)), form(3, 8));
+    expect(wrong.ok, `agreement ${wrong.agreement}`).toBe(false);
+  });
+
   it('refuses a version whose rows are one further down', async () => {
     const data = Uint8Array.from(original.data);
     for (let y = 300; y < H; y++) for (let x = 0; x < W; x++) data[y * W + x] = y < 336 ? 245 : original.data[(y - 36) * W + x]!;
     const r = await registerPhoto(photograph(original), { ...original, data });
     expect(r.ok, `agreement ${r.agreement}`).toBe(false);
+  });
+});
+
+/** A heading, then rows of six boxes to tick, all the same, after a short label. */
+function boxes(heading: number, labels: number): RasterImage {
+  const { data } = form(heading, labels, 28);
+  for (let y = 140; y < H - 40; y += 28)
+    for (let n = 0; n < 6; n++)
+      for (let i = 0; i < 14; i++) for (const [x, v] of [[i, 0], [i, 13], [0, i], [13, i]] as const) data[(y - 17 + v) * W + 230 + 55 * n + x] = 40;
+  return { data, width: W, height: H };
+}
+
+describe('registerPhoto, on a page of boxes to tick', SLOW, () => {
+  const original = boxes(3, 5);
+
+  it('takes the right one, ticked', async () => {
+    const data = Uint8Array.from(original.data);
+    for (let row = 0; row < 22; row++) for (let i = 0; i < 12; i++) for (const d of [0, 1]) data[(140 + 28 * row - 16 + i) * W + 231 + 55 * (row % 6) + i + d] = 40;
+    const r = await registerPhoto(photograph({ ...original, data }), original);
+    expect(r.ok, r.reason).toBe(true);
+  });
+
+  it('refuses one with other labels: the boxes, which are all alike, do not outvote them', async () => {
+    const r = await registerPhoto(photograph(original), boxes(3, 8));
+    expect(r.ok, `agreement ${r.agreement}`).toBe(false);
+  });
+});
+
+describe('registerPhoto, on odd sizes', SLOW, () => {
+  const cut = ({ data }: RasterImage, height: number): RasterImage => ({ data: data.slice(0, W * height), width: W, height });
+
+  it.each([1, 31, 40, 70])('does not fail on a page %i pixels high', async (height) => {
+    const r = await registerPhoto(photograph(page(3)), cut(page(3), height));
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBeTruthy();
   });
 });
 

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Thor Whalen
 /**
  * `registerPhoto`: map a photo of a printed page onto the rendered page (features, then a robust
- * homography), check the warped photo against the page tile by tile, and say how well it fits, so
+ * homography), check the warped photo against the page word by word, and say how well it fits, so
  * a poor registration is never trusted silently. With it, a mark seen in the photo becomes a box
  * in page fractions, the form `TargetInput.box` takes.
  *
@@ -14,13 +14,14 @@
  * files and rendering the PDF are the caller's job.
  *
  * A homography models a flat page seen at an angle. A curled or folded page, another page with the
- * same header, or an edited version of the page fits only in places, which the tile check refuses.
- * A page that differs in a few characters (the same form filled with other numbers) passes: `ok`
+ * same header, or an edited version of the page fits only in places, which the check of the words refuses.
+ * A page that differs in a few words (the same form filled with other numbers) passes: `ok`
  * says where things are, not that this is the version that was printed.
  *
  * On a form or a table most print is rules, which look alike from row to row. So the first features
  * found may all be in the heading: they are matched again in the photo laid straight, each only with
- * those near it. And the page's text is checked apart from its rules, which another page may share.
+ * those near it. And what is checked is what fits in one place only: each word (one that comes back
+ * all over the page counts once), then the ends of the rules, which another page may share.
  */
 
 export interface RasterImage {
@@ -43,7 +44,7 @@ export interface Registration {
   inliers: number;
   /** Distance, in page pixels, between each inlier's mapped point and its match. */
   residual?: { median: number; p90: number };
-  /** The share of the page's printed tiles, among those in the photo, that the warped photo matches in place; of those with text alone when that is less. */
+  /** The share of the page's words, among those in the photo and not written over, that the warped photo has in place; of the ends of its rules when that is less. */
   agreement?: number;
 }
 
@@ -119,31 +120,46 @@ function keepsShape(h: Homography, { width, height }: RasterImage): boolean {
   });
 }
 
+/** An image narrower or lower than this has no features to match. */
+const SMALLEST = 32;
 const RATIO = 0.8;
 /** The photo is shrunk towards the page's size: features then match across a similar scale, and it is much faster. */
 const PHOTO_SCALE = 1.25;
 
-/** The tiles that refine and check the fit: this many across the page's width, and how far (page pixels) each is looked for. */
-const TILES_ACROSS = 8;
-const SEARCH = 12;
-/** A tile this far off, or less, is in place. */
+/** A word this far (page pixels) from where the fit puts it, or less, is in place. */
 const MAX_SHIFT = 4;
-const MIN_CORRELATION = 0.5;
-/** The same for rules, which what is written over them hides more easily. */
-const MIN_RULES = 0.3;
-/** A place that scores this much below the best is not as good: a rule alone scores the same all along itself. */
+/** How far a rule's end is looked for: it is in place when no place further off suits it better. */
+const SEARCH = 12;
+/** The page is blurred by each of these (sigma, in page pixels) and compared as the one most like the photo. */
+const BLURS = [0, 0.6, 0.9, 1.3, 1.8, 2.5];
+/** A word is there when it matches this well, as a share of how well the photo's better words do. Another word of the same length reaches 0.85. */
+const SAME_WORD = 0.9;
+/** The same for the end of a rule, which what is written on it hides more easily. */
+const MIN_RULE = 0.3;
+/** A place that scores this much below the best is not as good. */
 const AS_GOOD = 0.05;
+/** Two pieces of print that match each other this well are the same thing. */
+const SAME_PRINT = 0.95;
+/** A word whose ink is there to this share, but does not match, is written over: it says nothing. */
+const HIDDEN = 0.9;
+/** Ink that is there is at least this dark, as a share of how dark the page's own is in the photo. */
+const INK_THERE = 0.4;
 /** Print whose grey levels, with the paper just around it, vary less than this is not compared. */
 const MIN_INK = 20;
 /** Fewer pixels than this to compare is no evidence. */
-const MIN_MASK = 100;
-const MIN_TILES = 3;
+const MIN_MASK = 60;
+/** Fewer different words than this in place do not tell one page from another. */
+const MIN_WORDS = 5;
+/** Of a word and those nearest to it, this many in all, at most `MAX_ODD` may be other words. */
+const [NEAREST, MAX_ODD] = [5, 2];
+/** The page is cut in cells, this many across, to see that every part of it was checked: one with print must have evidence within `REACH` cells. */
+const [CELLS_ACROSS, REACH] = [8, 3];
 /** The paper around the print that is compared with it, in page pixels. */
 const MARGIN = 3;
 /** How far (page pixels) from where the fit puts it a feature is matched again: far while that helps, then near. */
 const [FAR, NEAR] = [48, 16];
 /** Rounds of matching again, at most. Each reaches further from where the first features were. */
-const ROUNDS = 5;
+const ROUNDS = 8;
 
 type Keep = <T extends { delete(): void }>(m: T) => T;
 
@@ -157,88 +173,182 @@ function scoped<T>(work: (keep: Keep) => T): T {
   }
 }
 
-/** A square of the page that holds print, and which of its pixels to compare. */
-interface Tile {
+/** A piece of the page's print that fits in one place only, and which of its pixels to compare. */
+interface Mark {
   x: number;
   y: number;
-  /** Whether it is compared on its text (its rules left out), which fits in one place only. */
-  text: boolean;
-  print: any;
+  width: number;
+  height: number;
+  /** A word (or a piece of a line of text, a logo), or the end of a rule. */
+  word: boolean;
+  /** Those that look the same share a number. */
+  kind: number;
   mask: any;
+  /** Its ink alone, without the paper around it. */
+  ink: any;
+}
+
+interface Print {
+  /** The page, blurred by each of `BLURS`. */
+  soft: any[];
+  marks: Mark[];
+  /** The side of a cell, and the middle of each one that holds print. */
+  side: number;
+  cells: [number, number][];
+}
+
+const centre = (m: { x: number; y: number; width: number; height: number }): [number, number] => [m.x + m.width / 2, m.y + m.height / 2];
+
+/** Of a map of scores, the best, and the best within `near` of a place. */
+function bestOf(scores: any, near = Infinity, x = 0, y = 0): { best: number; inPlace: number } {
+  let [best, inPlace] = [-1, -1];
+  for (let j = 0; j < scores.rows; j++) {
+    for (let i = 0; i < scores.cols; i++) {
+      const score = scores.data32F[j * scores.cols + i];
+      if (!(score <= 1.001)) continue; // a flat patch divides by zero
+      best = Math.max(best, score);
+      if (Math.hypot(i - x, j - y) <= near) inPlace = Math.max(inPlace, score);
+    }
+  }
+  return { best, inPlace };
 }
 
 /**
- * The page's tiles that hold print. Rules (long straight lines) are told apart from text: a form or
- * a table is mostly rules, which look alike from row to row and from page to page.
+ * The page's print, in pieces that each fit in one place only. Rules (long straight lines) are told
+ * apart from text: a form or a table is mostly rules, which look alike from row to row and from page
+ * to page, and all along themselves. Only their ends are looked at.
  */
-function tilesOf(cv: any, keep: Keep, page: any): { side: number; tiles: Tile[] } {
-  const side = Math.max(16, Math.floor(page.cols / TILES_ACROSS));
-  const [text, rules] = scoped((own) => {
+function printOf(cv: any, keep: Keep, page: any): Print {
+  const side = Math.max(16, Math.floor(page.cols / CELLS_ACROSS));
+  const inside = (x: number, y: number, right: number, bottom: number) => {
+    const [l, t] = [Math.max(0, Math.round(x)), Math.max(0, Math.round(y))];
+    return { x: l, y: t, width: Math.min(page.cols, Math.round(right)) - l, height: Math.min(page.rows, Math.round(bottom)) - t };
+  };
+  const rect = (m: { x: number; y: number; width: number; height: number }) => new cv.Rect(m.x, m.y, m.width, m.height);
+  const soft = BLURS.map((sigma) => {
+    const out = keep(new cv.Mat());
+    if (sigma) cv.GaussianBlur(page, out, new cv.Size(0, 0), sigma);
+    else page.copyTo(out);
+    return out;
+  });
+  const marks: Mark[] = [];
+  const cells: [number, number][] = [];
+  scoped((own) => {
     const ink = own(new cv.Mat());
     cv.adaptiveThreshold(page, ink, 255, cv.ADAPTIVE_THRESH_MEAN_C, cv.THRESH_BINARY_INV, 2 * Math.floor(side / 4) + 1, 15);
-    const lines = keep(new cv.Mat(page.rows, page.cols, cv.CV_8UC1, new cv.Scalar(0)));
-    for (const [w, h] of [[Math.floor(side / 2), 1], [1, Math.floor(side / 2)]]) {
-      const found = own(new cv.Mat());
-      cv.morphologyEx(ink, found, cv.MORPH_OPEN, own(cv.Mat.ones(h!, w!, cv.CV_8U)));
-      cv.bitwise_or(lines, found, lines);
-    }
-    const around = (m: any, by: number) => {
-      const out = keep(new cv.Mat());
-      cv.dilate(m, out, own(cv.Mat.ones(2 * by + 1, 2 * by + 1, cv.CV_8U)));
+    const wider = (m: any, across: number, down = across, held = own) => {
+      const out = held(new cv.Mat());
+      cv.dilate(m, out, own(cv.Mat.ones(2 * down + 1, 2 * across + 1, cv.CV_8U)));
       return out;
     };
-    const wide = around(lines, 1);
-    const rest = own(new cv.Mat());
-    cv.subtract(ink, wide, rest);
-    const near = around(rest, MARGIN);
-    cv.subtract(near, wide, near);
-    return [near, around(lines, MARGIN)];
-  });
-  const tiles: Tile[] = [];
-  // To the very edge (the last ones overlap): a line at the foot may be all that tells two pages apart.
-  const starts = (length: number) => Array.from({ length: Math.ceil(length / side) }, (_, i) => Math.max(0, Math.min(i * side, length - side)));
-  for (const y of starts(page.rows)) {
-    for (const x of starts(page.cols)) {
-      const square = new cv.Rect(x, y, side, side);
-      const print = keep(page.roi(square));
-      for (const [mask, isText] of [[keep(text.roi(square)), true], [keep(rules.roi(square)), false]] as const) {
-        const spread = scoped((own) => {
-          const [mean, deviation] = [own(new cv.Mat()), own(new cv.Mat())];
-          cv.meanStdDev(print, mean, deviation, mask);
-          return deviation.data64F[0];
-        });
-        if (cv.countNonZero(mask) < MIN_MASK || spread < MIN_INK) continue;
-        tiles.push({ x, y, text: isText, print, mask });
-        break;
-      }
+    /** The box around each connected piece of a mask. */
+    const pieces = (m: any) => {
+      const [labels, stats, centres] = [own(new cv.Mat()), own(new cv.Mat()), own(new cv.Mat())];
+      const n = cv.connectedComponentsWithStats(m, labels, stats, centres);
+      return Array.from({ length: n - 1 }, (_, i) => ({ x: stats.intAt(i + 1, 0), y: stats.intAt(i + 1, 1), width: stats.intAt(i + 1, 2), height: stats.intAt(i + 1, 3) }));
+    };
+    const lines = keep(new cv.Mat(page.rows, page.cols, cv.CV_8UC1, new cv.Scalar(0)));
+    const ends: [number, number][] = [];
+    for (const [w, h] of [[Math.floor(side / 2), 1], [1, Math.floor(side / 2)]] as const) {
+      const found = own(new cv.Mat());
+      cv.morphologyEx(ink, found, cv.MORPH_OPEN, own(cv.Mat.ones(h, w, cv.CV_8U)));
+      cv.bitwise_or(lines, found, lines);
+      for (const m of pieces(found)) ends.push(...(h === 1 ? ([[m.x, m.y + m.height / 2], [m.x + m.width, m.y + m.height / 2]] as [number, number][]) : ([[m.x + m.width / 2, m.y], [m.x + m.width / 2, m.y + m.height]] as [number, number][])));
     }
+    const wide = wider(lines, 1);
+    const text = keep(new cv.Mat());
+    cv.subtract(ink, wide, text);
+    const aroundText = wider(text, MARGIN, MARGIN, keep);
+    cv.subtract(aroundText, wide, aroundText);
+    const nearRules = wider(lines, 2 * MARGIN, 2 * MARGIN, keep);
+    cv.subtract(nearRules, wider(text, 1), nearRules);
+
+    const add = (box: { x: number; y: number; width: number; height: number }, word: boolean) => {
+      if (box.width < 3 || box.height < 3) return;
+      const mask = keep((word ? aroundText : nearRules).roi(rect(box)));
+      if (cv.countNonZero(mask) < MIN_MASK) return;
+      const spread = scoped((free) => {
+        const [mean, deviation] = [free(new cv.Mat()), free(new cv.Mat())];
+        cv.meanStdDev(free(page.roi(rect(box))), mean, deviation, mask);
+        return deviation.data64F[0];
+      });
+      if (spread >= MIN_INK) marks.push({ ...box, word, kind: marks.length, mask, ink: keep((word ? text : lines).roi(rect(box))) });
+    };
+    // Words, as one piece each; what is larger (a line of close words, a drawing) in pieces of a cell at most.
+    for (const m of pieces(wider(text, 4, 2))) {
+      const [across, down] = [Math.ceil(m.width / side), Math.ceil(m.height / side)];
+      for (let i = 0; i < across; i++) for (let j = 0; j < down; j++) add(inside(m.x + (i * m.width) / across, m.y + (j * m.height) / down, m.x + ((i + 1) * m.width) / across, m.y + ((j + 1) * m.height) / down), true);
+    }
+    const half = Math.max(12, Math.floor(side / 6));
+    // A rule that runs off the page has no end there.
+    for (const [x, y] of ends) if (x > 3 && y > 3 && x < page.cols - 3 && y < page.rows - 3) add(inside(x - half, y - half, x + half, y + half), false);
+
+    for (let y = 0; y < page.rows; y += side) for (let x = 0; x < page.cols; x += side) {
+      const cell = inside(x, y, x + side, y + side);
+      if (cv.countNonZero(own(ink.roi(rect(cell)))) >= MIN_MASK) cells.push(centre(cell));
+    }
+  });
+  // What looks the same all over the page (boxes to tick, dots, a column of "Yes") is one thing.
+  const kinds: Mark[] = [];
+  for (const m of marks) {
+    const like = kinds.find((k) => k.word === m.word && Math.abs(k.width - m.width) <= 2 && Math.abs(k.height - m.height) <= 2 && looksLike(cv, soft[2], k, m));
+    if (like) m.kind = like.kind;
+    else kinds.push(m);
   }
-  return { side, tiles };
+  return { soft, marks, side, cells };
 }
 
-/** How well a tile's print matches the warped photo: at the best place, and at the best one within `MAX_SHIFT` of its own. */
-function locate(cv: any, tile: Tile, side: number, warped: any, seen: any): { best: number; inPlace: number } | undefined {
+/** Whether the print in two boxes of about the same size is the same. */
+function looksLike(cv: any, page: any, a: Mark, b: Mark): boolean {
   return scoped((own) => {
-    const covered = own(seen.roi(new cv.Rect(tile.x, tile.y, side, side)));
-    if (cv.countNonZero(covered) < 0.95 * side * side) return undefined;
-    const [left, top] = [Math.max(0, tile.x - SEARCH), Math.max(0, tile.y - SEARCH)];
-    const right = Math.min(warped.cols, tile.x + side + SEARCH);
-    const bottom = Math.min(warped.rows, tile.y + side + SEARCH);
-    const around = own(warped.roi(new cv.Rect(left, top, right - left, bottom - top)));
+    const at = { x: Math.max(0, b.x - 2), y: Math.max(0, b.y - 2) };
+    const [right, bottom] = [Math.min(page.cols, b.x + b.width + 4), Math.min(page.rows, b.y + b.height + 4)];
+    if (right - at.x < a.width || bottom - at.y < a.height) return false;
     const scores = own(new cv.Mat());
-    cv.matchTemplate(around, tile.print, scores, cv.TM_CCOEFF_NORMED, tile.mask);
-    let [best, inPlace] = [-1, -1];
-    for (let j = 0; j < scores.rows; j++) {
-      for (let i = 0; i < scores.cols; i++) {
-        const score = scores.data32F[j * scores.cols + i];
-        if (!(score <= 1.001)) continue; // a flat patch divides by zero
-        best = Math.max(best, score);
-        if (Math.hypot(left + i - tile.x, top + j - tile.y) <= MAX_SHIFT) inPlace = Math.max(inPlace, score);
-      }
-    }
-    return { best, inPlace };
+    cv.matchTemplate(own(page.roi(new cv.Rect(at.x, at.y, right - at.x, bottom - at.y))), own(page.roi(new cv.Rect(a.x, a.y, a.width, a.height))), scores, cv.TM_CCOEFF_NORMED, a.mask);
+    return bestOf(scores).best >= SAME_PRINT;
   });
 }
+
+/** How well a mark matches the warped photo in its place, and at best near it; `undefined` when the photo does not cover it. */
+function locate(cv: any, mark: Mark, page: any, warped: any, seen: any): { best: number; inPlace: number } | undefined {
+  return scoped((own) => {
+    const { x, y, width, height } = mark;
+    if (cv.countNonZero(own(seen.roi(new cv.Rect(x, y, width, height)))) < 0.95 * width * height) return undefined;
+    const reach = mark.word ? MAX_SHIFT : SEARCH;
+    const [left, top] = [Math.max(0, x - reach), Math.max(0, y - reach)];
+    const [right, bottom] = [Math.min(warped.cols, x + width + reach), Math.min(warped.rows, y + height + reach)];
+    const scores = own(new cv.Mat());
+    cv.matchTemplate(own(warped.roi(new cv.Rect(left, top, right - left, bottom - top))), own(page.roi(new cv.Rect(x, y, width, height))), scores, cv.TM_CCOEFF_NORMED, mark.mask);
+    return bestOf(scores, MAX_SHIFT, x - left, y - top);
+  });
+}
+
+/** How dark the ink of a mark is in the warped photo against the paper around it, and the share of it at least `least` darker. */
+function inkOf(cv: any, mark: Mark, warped: any, least = 0): { darkness: number; there: number } {
+  return scoped((own) => {
+    const box = new cv.Rect(mark.x, mark.y, mark.width, mark.height);
+    /** The pixels of a region on their own: `clone` keeps those around it. */
+    const pixels = (region: any) => {
+      const out = own(new cv.Mat());
+      region.copyTo(out);
+      return out;
+    };
+    const [grey, ink, mask] = [pixels(own(warped.roi(box))), pixels(mark.ink), pixels(mark.mask)];
+    const [paper, print]: [number[], number[]] = [[], []];
+    for (let i = 0; i < grey.data.length; i++) {
+      if (ink.data[i]) print.push(grey.data[i]);
+      else if (mask.data[i]) paper.push(grey.data[i]);
+    }
+    if (!print.length || !paper.length) return { darkness: 0, there: 0 };
+    paper.sort((a, b) => b - a);
+    const white = paper[Math.floor(paper.length / 5)]!; // the lighter of it: some is written on
+    const drops = print.map((v) => white - v);
+    return { darkness: drops.reduce((a, b) => a + b, 0) / drops.length, there: drops.filter((d) => d >= least).length / drops.length };
+  });
+}
+
+const quantile = (values: number[], q: number): number => (values.length ? [...values].sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(q * values.length))]! : 0);
 
 interface Features {
   /** x and y of each, in turn. */
@@ -313,6 +423,7 @@ function fit(cv: any, from: number[], to: number[]): Fit | undefined {
 export async function registerPhoto(photo: RasterImage, page: RasterImage, options: RegisterOptions = {}): Promise<Registration> {
   const { minInliers = 15, maxResidual = 2.5, minAgreement = 0.85, features = 6000 } = options;
   const channelsOf = [channels(photo), channels(page)];
+  if (Math.min(photo.width, photo.height, page.width, page.height) < SMALLEST) return { ok: false, reason: `an image is less than ${SMALLEST} pixels across`, matches: 0, inliers: 0 };
   const cv = options.cv ?? (await loadOpenCv()).cv;
   return scoped((keep) => {
     const gray = (image: RasterImage, n: number) => {
@@ -378,7 +489,7 @@ export async function registerPhoto(photo: RasterImage, page: RasterImage, optio
     const wrong = flaw(first);
     if (wrong) return fail(wrong, first);
 
-    const { side, tiles } = tilesOf(cv, keep, paper);
+    const print = printOf(cv, keep, paper);
     const all = keep(new cv.Mat(shot.rows, shot.cols, cv.CV_8UC1, new cv.Scalar(255)));
     /** The photo as `homography` lays it on the page, and what of the page it covers. */
     const layOut = (own: Keep, homography: Homography) => {
@@ -390,49 +501,91 @@ export async function registerPhoto(photo: RasterImage, page: RasterImage, optio
       cv.warpPerspective(all, seen, toPage, size, cv.INTER_NEAREST);
       return { warped, seen };
     };
-    /** Each tile that the photo covers, and whether its print is where the fit puts it. */
+    /** The blur that makes the page's words most like the photo's: a photo is less sharp than a rendered page. */
+    let blurred: any;
+    const blurOf = (warped: any, seen: any) => {
+      const words = print.marks.filter((m) => m.word);
+      const some = words.filter((_, i) => i % Math.ceil(words.length / 60) === 0);
+      const fits = print.soft.map((page) => quantile(some.flatMap((m) => locate(cv, m, page, warped, seen)?.inPlace ?? []), 0.75));
+      return print.soft[fits.indexOf(Math.max(...fits))];
+    };
+    /** Each mark that the photo covers: in place, written over (it cannot be told), or neither. */
     const look = (homography: Homography) =>
       scoped((own) => {
         const { warped, seen } = layOut(own, homography);
-        return tiles.flatMap((tile) => {
-          const at = locate(cv, tile, side, warped, seen);
-          return at ? [{ text: tile.text, agrees: at.inPlace >= (tile.text ? MIN_CORRELATION : MIN_RULES) && at.inPlace >= at.best - AS_GOOD }] : [];
+        blurred ??= blurOf(warped, seen);
+        const found = print.marks.flatMap((mark) => {
+          const at = locate(cv, mark, blurred, warped, seen);
+          return at ? [{ mark, ...at }] : [];
         });
+        const bar = SAME_WORD * quantile(found.flatMap((f) => (f.mark.word ? [f.inPlace] : [])), 0.75);
+        const agrees = (f: (typeof found)[number]) => (f.mark.word ? f.inPlace >= bar && f.inPlace > 0 : f.inPlace >= MIN_RULE && f.inPlace >= f.best - AS_GOOD);
+        const dark = quantile(found.flatMap((f) => (f.mark.word && agrees(f) ? [inkOf(cv, f.mark, warped).darkness] : [])), 0.5);
+        return found.map((f) => {
+          const there = agrees(f);
+          return { mark: f.mark, agrees: there, hidden: !there && f.mark.word && inkOf(cv, f.mark, warped, INK_THERE * dark).there >= HIDDEN };
+        });
+      });
+    /** The inverse mapping, from page to photo. */
+    const toPhoto = (homography: Homography): number[] =>
+      scoped((own) => {
+        const back = own(new cv.Mat());
+        cv.invert(own(cv.matFromArray(3, 3, cv.CV_64F, homography)), back, cv.DECOMP_LU);
+        return Array.from(back.data64F as Float64Array);
       });
     /** The features matched again in the photo laid straight, each only with those near it. */
     const refit = (homography: Homography, reach: number) =>
       scoped((own) => {
-        const back = own(new cv.Mat());
-        cv.invert(own(cv.matFromArray(3, 3, cv.CV_64F, homography)), back, cv.DECOMP_LU);
         const straight = plain(detect(layOut(own, homography).warped, own));
         const pairs = matchesNear(straight, printed, reach);
-        const inPhoto = Array.from(back.data64F as Float64Array);
+        const inPhoto = toPhoto(homography);
         return fit(cv, pairs.flatMap(([i]) => applyHomography(inPhoto, straight.points[2 * i]!, straight.points[2 * i + 1]!)), pairs.flatMap(([, j]) => printed.points.slice(2 * j, 2 * j + 2)));
       });
 
     type Look = ReturnType<typeof look>;
     const count = (l: Look) => l.filter((t) => t.agrees).length;
     let [best, seenBy] = [first, look(first.homography)];
-    // The features may all be in one part of the page (a form's heading: its rows look alike), and
-    // the fit is then off elsewhere. In the photo it lays straight, each has few rivals nearby.
-    let reach = FAR;
-    for (let round = 0; round < ROUNDS && count(seenBy) < seenBy.length; round++) {
+    // The ends of rules do not say which fit is better: one that is a whole row off has them in place too.
+    const words = (l: Look) => count(l.filter((t) => t.mark.word));
+    let reach = count(seenBy) < seenBy.length ? FAR : NEAR;
+    for (let round = 0; round < ROUNDS; round++) {
       const next = refit(best.homography, reach);
       const seenNow = next && !flaw(next) ? look(next.homography) : [];
-      const gain = count(seenNow) - count(seenBy);
-      if (next && gain >= 0) [best, seenBy] = [next, seenNow];
-      if (gain > 0) continue;
+      const gain = words(seenNow) - words(seenBy);
+      const better = gain > 0 || (gain === 0 && next !== undefined && next.inliers > best.inliers);
+      if (next && better) [best, seenBy] = [next, seenNow];
+      if (better && count(seenBy) < seenBy.length) continue;
       if (reach === NEAR) break;
       reach = NEAR;
     }
-    const share = (l: Look) => (l.length ? count(l) / l.length : 0);
-    const texts = seenBy.filter((t) => t.text);
-    // Both: rules alone do not tell one page from another, and text alone does not say its rows are ruled the same.
-    const agreement = Math.min(share(seenBy), share(texts));
+    const told = seenBy.filter((t) => !t.hidden);
+    const texts = told.filter((t) => t.mark.word);
+    /** What looks the same all over the page counts once. */
+    const byKind = new Map<number, Look>();
+    for (const t of texts) byKind.set(t.mark.kind, [...(byKind.get(t.mark.kind) ?? []), t]);
+    const share = (l: Look) => (l.length ? count(l) / l.length : 1);
+    const ofWords = [...byKind.values()].reduce((sum, l) => sum + share(l), 0) / Math.max(1, byKind.size);
+    const agreement = Math.min(ofWords, share(told.filter((t) => !t.mark.word)));
     const checked = { ...best, agreement };
-    if (texts.length < MIN_TILES) return fail('too little of the printed text is in the photo to check the fit', checked);
+    const inPlace = told.filter((t) => t.agrees);
+    if (byKind.size < MIN_WORDS) return fail('too little of the printed text is in the photo to check the fit', checked);
     if (agreement < minAgreement)
       return fail(`only ${Math.round(agreement * 100)}% of the printed page is where the fit puts it: another page or version, or a curled page`, checked);
+    const apart = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    // A few other words here and there are the same form filled otherwise; together, they are another version.
+    for (const t of texts) {
+      if (t.agrees) continue;
+      const at = centre(t.mark);
+      const near = [...texts].sort((a, b) => apart(centre(a.mark), at) - apart(centre(b.mark), at));
+      const some = near.filter((a, i) => near.findIndex((b) => b.mark.kind === a.mark.kind) === i).slice(0, NEAREST);
+      if (some.length - count(some) > MAX_ODD) return fail(`the words around (${Math.round(at[0])}, ${Math.round(at[1])}) on the page are not those in the photo: another version?`, checked);
+    }
+    const covered = print.cells.filter(([x, y]) => {
+      const [u, v] = applyHomography(toPhoto(best.homography), x, y);
+      return u >= 0 && v >= 0 && u < photo.width && v < photo.height;
+    });
+    const unsure = covered.find((c) => !inPlace.some((t) => apart(centre(t.mark), c) <= REACH * print.side));
+    if (unsure) return fail(`nothing printed near (${Math.round(unsure[0])}, ${Math.round(unsure[1])}) on the page can be checked against the photo`, checked);
     return { ok: true, ...checked };
   });
 }
