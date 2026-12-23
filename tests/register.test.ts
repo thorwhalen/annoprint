@@ -244,6 +244,19 @@ describe('registerPhoto, on a form that is mostly ruled lines', SLOW, () => {
     for (const pitch of [30, 41]) expect((await registerPhoto(photograph(ruled(30)), ruled(pitch))).ok).toBe(false);
   });
 
+  it('takes one with print only at its head and its foot, seen at an angle', async () => {
+    const data = Uint8Array.from(form(3, 5).data);
+    data.fill(245, 68 * W); // two lines of the heading stay
+    for (let y = 140; y < H - 60; y += 26) data.fill(60, y * W + 40, y * W + W - 40);
+    data.set(page(21).data.subarray(754 * W), 754 * W);
+    const sheet = { data, width: W, height: H };
+    const seen = [1.2, 0.05, 160, 0.02, 1.35, 100, -0.0001, 0.00025, 1];
+    const r = await registerPhoto(photograph(sheet, seen), sheet);
+    expect(r.ok, r.reason).toBe(true);
+    const [u, v] = applyHomography(r.homography!, ...applyHomography(seen, W - 40, H - 40));
+    expect(Math.hypot(u - (W - 40), v - (H - 40))).toBeLessThan(3);
+  });
+
   it('refuses a version whose rows are one further down', async () => {
     const data = Uint8Array.from(original.data);
     for (let y = 300; y < H; y++) for (let x = 0; x < W; x++) data[y * W + x] = y < 336 ? 245 : original.data[(y - 36) * W + x]!;
