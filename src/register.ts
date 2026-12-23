@@ -25,6 +25,8 @@
  * written over may be another one, so only a few may be.
  */
 
+export { inkMask, type InkMask, type InkOptions } from './ink';
+
 export interface RasterImage {
   data: Uint8Array | Uint8ClampedArray;
   width: number;
@@ -96,6 +98,14 @@ const channels = ({ data, width, height }: RasterImage): number => {
 export function applyHomography(h: Homography, x: number, y: number): [number, number] {
   const w = h[6]! * x + h[7]! * y + h[8]!;
   return [(h[0]! * x + h[1]! * y + h[2]!) / w, (h[3]! * x + h[4]! * y + h[5]!) / w];
+}
+
+/** The inverse mapping: from page pixels to photo pixels, of a homography from photo to page. */
+export function invertHomography([a, b, c, d, e, f, g, h, i]: Homography): Homography {
+  const [A, B, C] = [e! * i! - f! * h!, f! * g! - d! * i!, d! * h! - e! * g!];
+  const det = a! * A + b! * B + c! * C;
+  if (!det || !Number.isFinite(det)) throw new Error('a homography that flattens the page has no inverse');
+  return [A, c! * h! - b! * i!, b! * f! - c! * e!, B, a! * i! - c! * g!, c! * d! - a! * f!, C, b! * g! - a! * h!, a! * e! - b! * d!].map((v) => v / det);
 }
 
 /**

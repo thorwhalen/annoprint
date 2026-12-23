@@ -89,11 +89,36 @@ if (!r.ok) console.log(r.reason);             // never used silently: another pa
 else photoBoxToPage(r.homography!, { x, y, w, h }, page);
 ```
 
-In a browser, load opencv.js yourself and pass it as `{ cv }` (do not `await` the module itself: it has a `then`). Decoding the photo and rendering the page are the caller's job. The fit is checked word by word against the page, then by the ends of its rules, so a ruled form (a table, fill-in lines, boxes to tick) passes on its labels and headings: the rules look the same on another page. A few words struck out or written over do no harm; when more than a fifth are, or several side by side, nothing tells the page from another and it is refused. A page that differs in a word or two, or lacks its last row, passes: `ok` says where things are, not which version was printed. With almost no text on it, or with very pale print in a poor photo, the right page may still be refused. The fit is one homography (a flat page seen at an angle): on a page bent sideways, a place with nothing printed near it can be up to 10 pixels off; separating the pen's ink from the print is not built yet.
+In a browser, load opencv.js yourself and pass it as `{ cv }` (do not `await` the module itself: it has a `then`). Decoding the photo and rendering the page are the caller's job. The fit is checked word by word against the page, then by the ends of its rules, so a ruled form (a table, fill-in lines, boxes to tick) passes on its labels and headings: the rules look the same on another page. A few words struck out or written over do no harm; when more than a fifth are, or several side by side, nothing tells the page from another and it is refused. A page that differs in a word or two, or lacks its last row, passes: `ok` says where things are, not which version was printed. With almost no text on it, or with very pale print in a poor photo, the right page may still be refused. The fit is one homography (a flat page seen at an angle): on a page bent sideways, a place with nothing printed near it can be up to 10 pixels off.
+
+```ts
+import { inkMask } from 'annoprint/register';
+
+const { mask, covered } = inkMask(photo, page, r);              // the photo in colour (RGBA); any coloured pen or highlighter
+inkMask(photo, page, r, { pen: [35, 60, 190] });               // only ink of about that hue
+```
+
+`inkMask` says which pixels of the page a coloured pen or a highlighter marked. It goes by colour, so marks over the print are kept, and coloured light, a shadow or tinted paper is not taken for ink. It uses no OpenCV, and refuses a photo that `registerPhoto` did not accept. Render the page in colour at about 150 dpi; on a large photo it takes seconds, so run it in a worker.
+
+It takes for ink what is not:
+
+- a finger on the page: keep them off it;
+- the coloured print of a page that was rendered in grey;
+- a printed grey picture under a reflection of another colour than the light (a window, in a room lit by lamps);
+- the edges of large bold type, when the lens shifts red against blue by most of a page pixel.
+
+It does not find, or only in part:
+
+- a black, grey or very dark (navy) pen;
+- a thin stroke of a dark blue, purple or green pen across words (beside them it is found), and any stroke across very large type;
+- a pen of a colour that the page has in that place;
+- a highlighter over a blank area of more than about 50 pixels each way, or over half the page, and a very pale one over a whole paragraph: that looks like coloured light.
+
+`pen` tells blue from red, not two close colours: orange and red, or yellow and orange, can come together, and a pen over a highlighter mixes with it.
 
 ## Not yet
 
-- Separating the pen's ink from the print, and finding the marks from it. The agent's vision still says which words a mark touches; the anchoring is done on the PDF's text.
+- Finding a black pen's ink (by its difference with the page), and cutting the ink into marks with their boxes. The agent's vision still says which words a mark touches; the anchoring is done on the PDF's text.
 - Sources other than PDF (an HTML page, a slide deck).
 
 ## Development
