@@ -227,6 +227,23 @@ describe('registerPhoto, on a form that is mostly ruled lines', SLOW, () => {
     expect(wrong.ok, `agreement ${wrong.agreement}`).toBe(false);
   });
 
+  it('refuses one with the same words whose lines go on further', async () => {
+    const data = Uint8Array.from(original.data);
+    for (let y = 140; y < H - 40; y += 36) data.fill(245, y * W + 330, y * W + W);
+    const r = await registerPhoto(photograph({ ...original, data }), original);
+    expect(r.ok, `agreement ${r.agreement}`).toBe(false);
+  });
+
+  it('refuses one it cannot check: under the same heading, only lines from edge to edge', async () => {
+    const ruled = (pitch: number): RasterImage => {
+      const data = Uint8Array.from(form(3, 5).data);
+      data.fill(245, 100 * W);
+      for (let y = 140; y < H; y += pitch) data.fill(60, y * W, (y + 1) * W);
+      return { data, width: W, height: H };
+    };
+    for (const pitch of [30, 41]) expect((await registerPhoto(photograph(ruled(30)), ruled(pitch))).ok).toBe(false);
+  });
+
   it('refuses a version whose rows are one further down', async () => {
     const data = Uint8Array.from(original.data);
     for (let y = 300; y < H; y++) for (let x = 0; x < W; x++) data[y * W + x] = y < 336 ? 245 : original.data[(y - 36) * W + x]!;
@@ -235,12 +252,43 @@ describe('registerPhoto, on a form that is mostly ruled lines', SLOW, () => {
   });
 });
 
-/** A heading, then rows of six boxes to tick, all the same, after a short label. */
+describe('registerPhoto, on a form whose labels are hard to read', SLOW, () => {
+  /** A form with the labels of the given rows changed. */
+  const labels = (source: RasterImage, rows: (n: number) => boolean, change: (data: Uint8Array, at: number) => void): RasterImage => {
+    const data = Uint8Array.from(source.data);
+    for (let y = 140, n = 0; y < H - 40; y += 36, n++) if (rows(n)) for (let v = y - 10; v < y - 1; v++) for (let x = 38; x < 200; x++) change(data, v * W + x);
+    return { ...source, data };
+  };
+  const every = () => true;
+
+  it('compares pale ones too', async () => {
+    const pale = (source: RasterImage) => labels(source, every, (data, at) => (data[at] = data[at] === 20 ? 202 : data[at]!));
+    const shot = photograph(pale(form(3, 5)));
+    const right = await registerPhoto(shot, pale(form(3, 5)));
+    expect(right.ok, right.reason).toBe(true);
+    expect((await registerPhoto(shot, pale(form(3, 8)))).ok).toBe(false);
+  });
+
+  it('refuses when they are all inked over, whatever is under the ink', async () => {
+    const shot = photograph(labels(form(3, 5), every, (data, at) => (data[at] = 20)));
+    const r = await registerPhoto(shot, form(3, 8));
+    expect(r.ok, `agreement ${r.agreement}`).toBe(false);
+  });
+
+  it('refuses when some next to each other are inked over and others stand there on the page', async () => {
+    const some = (n: number) => n > 6 && n < 12;
+    const other = form(3, 8).data;
+    const r = await registerPhoto(photograph(labels(form(3, 5), some, (data, at) => (data[at] = 20))), labels(form(3, 5), some, (data, at) => (data[at] = other[at]!)));
+    expect(r.ok, `agreement ${r.agreement}`).toBe(false);
+  });
+});
+
+/** A heading, then rows of sixteen boxes to tick, all the same, after a short label. */
 function boxes(heading: number, labels: number): RasterImage {
   const { data } = form(heading, labels, 28);
   for (let y = 140; y < H - 40; y += 28)
-    for (let n = 0; n < 6; n++)
-      for (let i = 0; i < 14; i++) for (const [x, v] of [[i, 0], [i, 13], [0, i], [13, i]] as const) data[(y - 17 + v) * W + 230 + 55 * n + x] = 40;
+    for (let n = 0; n < 16; n++)
+      for (let i = 0; i < 12; i++) for (const [x, v] of [[i, 0], [i, 11], [0, i], [11, i]] as const) data[(y - 16 + v) * W + 230 + 20 * n + x] = 40;
   return { data, width: W, height: H };
 }
 
@@ -249,9 +297,17 @@ describe('registerPhoto, on a page of boxes to tick', SLOW, () => {
 
   it('takes the right one, ticked', async () => {
     const data = Uint8Array.from(original.data);
-    for (let row = 0; row < 22; row++) for (let i = 0; i < 12; i++) for (const d of [0, 1]) data[(140 + 28 * row - 16 + i) * W + 231 + 55 * (row % 6) + i + d] = 40;
+    for (let row = 0; row < 22; row++) for (let i = 0; i < 10; i++) for (const d of [0, 1]) data[(140 + 28 * row - 15 + i) * W + 231 + 20 * (row % 16) + i + d] = 40;
     const r = await registerPhoto(photograph({ ...original, data }), original);
     expect(r.ok, r.reason).toBe(true);
+  });
+
+  it('refuses one with another label here and there: all the boxes count as one', async () => {
+    const data = Uint8Array.from(original.data);
+    const other = boxes(3, 8).data;
+    for (let y = 140, n = 0; y < H - 40; y += 28, n++) if (n % 3 === 1) for (let v = y - 10; v < y - 1; v++) data.set(other.subarray(v * W, v * W + 200), v * W);
+    const r = await registerPhoto(photograph(original), { ...original, data });
+    expect(r.ok, `agreement ${r.agreement}`).toBe(false);
   });
 
   it('refuses one with other labels: the boxes, which are all alike, do not outvote them', async () => {
