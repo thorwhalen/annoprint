@@ -5,9 +5,13 @@
  * `registerPhoto` has mapped onto the page.
  *
  * It goes by colour, so it keeps what is written over the print, which a difference with the page
- * loses. A black, grey or navy pen is not seen at all, nor a highlighter over half of the page. What is coloured on the page itself
- * is left out, and with it a pen of the same colour there. A lens that shifts red against blue by a
- * whole page pixel or so leaves false ink along the print.
+ * loses. A black, grey or navy pen is not seen at all, nor a highlighter over a blank area of more than
+ * about 50 pixels each way, which looks like coloured light. What is coloured on the page itself is left
+ * out, and with it a pen of the same colour there. A finger on the page counts as ink, and so do the
+ * edges of large bold type when the lens shifts red against blue by most of a page pixel.
+ *
+ * The distances here are for a page of about 150 dpi. A page of A4 at 200 dpi and a photo of 12 megapixels
+ * take some seconds and several hundred megabytes: in a browser, a worker's job.
  *
  * It needs no OpenCV: images are the plain `{data, width, height}` that `registerPhoto` takes.
  */
@@ -16,7 +20,7 @@ import { applyHomography, invertHomography, type RasterImage, type Registration 
 export interface InkOptions {
   /** The pen's colour, `[r, g, b]`: only ink of about that hue is kept. By default, ink of any colour. */
   pen?: readonly [number, number, number];
-  /** How coloured a pixel must be, 0 to 255, once the paper is made white (default 28). Higher when grey print comes out coloured. */
+  /** How coloured a pixel must be, 1 to 255, once the paper is made white (default 28). Higher when grey print comes out coloured. */
   minChroma?: number;
   /** Marks of fewer page pixels than this are dropped as specks (default 12, about a full stop at 150 dpi). */
   minArea?: number;
@@ -28,7 +32,7 @@ export interface InkMask {
   /** The size of the page image. */
   width: number;
   height: number;
-  /** The share of the page that the photo shows: elsewhere the mask says nothing. */
+  /** The share of the page that was looked at: what the photo shows, less a rim of 4 pixels. Elsewhere the mask says nothing. */
   covered: number;
 }
 
@@ -36,12 +40,10 @@ export interface InkMask {
 const [HUES, SAME_HUE] = [24, 2];
 /** How far, in degrees, ink may be from the hue of the pen that was asked for. */
 const PEN_HUE = 24;
-/** Of the light a pixel absorbs, the difference between colours must be at least this share: what is left of black print is dark, not coloured. A dark blue ballpoint, in the haze of a lens, has a quarter. */
-const MIN_SHARE = 0.18;
 /** Page pixels around coloured print where its colour is expected: the fit is that much off at worst. */
 const REACH = 4;
-/** A lens gives the edges of black print a coloured fringe, red on one side and blue on the other. It evens out over this many page pixels around; a pen's colour does not, and is at least `FRINGE_CHROMA` there. So does the noise of a dark photo, on blank paper too: there `NOISE_CHROMA` is enough. */
-const [FRINGE, FRINGE_CHROMA, NOISE_CHROMA] = [3, 15, 8];
+/** A lens gives the edges of black print a coloured fringe, red on one side and blue on the other. It evens out over this many page pixels around; a pen's colour does not, and is at least `FRINGE_CHROMA` there. By strokes more than two pixels thick, those of large or bold type, that takes `THICK_FRINGE`: elsewhere so wide a mean loses thin lines and pens side by side. */
+const [FRINGE, THICK_FRINGE, FRINGE_CHROMA] = [3, 5, 15];
 /** By print, where the paper is hard to tell from the edges of letters, ink must be this many times as coloured as elsewhere. */
 const BY_PRINT = 1.6;
 /** Colour on the page counts when this share of it is left over the pixels around: that of text drawn for a screen's subpixels evens out. */
@@ -56,9 +58,6 @@ const REFLECTED = 1.08;
 const [PAPER, DARK] = [24, 0.5];
 /** The page's background must be lighter than this to see ink on it. */
 const LIGHT = 120;
-/** Ink is followed across print this wide, in page pixels: a letter's stroke hides the pen's colour. */
-const GAP = 3;
-
 type Colour = [number, number, number];
 
 /** The hue of a colour in degrees, and how far it is from grey. */
@@ -251,11 +250,12 @@ export function inkMask(photo: RasterImage, page: RasterImage, registration: Pic
   const { ok, reason, homography } = registration;
   if (!ok || !homography) throw new Error(`inkMask: the photo is not registered on the page${reason ? ` (${reason})` : ''}`);
   if (photo.data.length !== 4 * photo.width * photo.height) throw new Error('inkMask: the photo must be in colour, 4 bytes per pixel');
+  if (!(minChroma > 0 && minChroma < 256)) throw new Error(`inkMask: minChroma goes from 1 to 255, not ${minChroma}`);
   const { width, height } = page;
   const bytes = page.data.length / (width * height);
   if (bytes !== 1 && bytes !== 4) throw new Error(`inkMask: the page is {data, width, height} with 1 or 4 bytes per pixel, not ${page.data.length} bytes for ${width}x${height}`);
   const wanted = pen && hueOf(...pen);
-  if (wanted && wanted.chroma < minChroma) throw new Error(`inkMask: a pen of colour ${pen!.join(', ')} is too close to grey to be told from the print`);
+  if (wanted && wanted.chroma < minChroma) throw new Error(`inkMask: a pen of colour ${pen!.join(', ')} is less coloured than minChroma (${minChroma}): too close to grey to be told from the print`);
 
   const size = width * height;
   const printed = new Float32Array(3 * size);
@@ -265,7 +265,6 @@ export function inkMask(photo: RasterImage, page: RasterImage, registration: Pic
   const every = new Uint8Array(size).fill(1);
   const lasting = smooth(printed, every, width, height, 2);
   const blank = new Uint8Array(size);
-  const dark = new Uint8Array(size);
   const print = new Int32Array(size);
   const hues = new Int32Array(size);
   /** A colour of the page, on white. */
@@ -273,10 +272,9 @@ export function inkMask(photo: RasterImage, page: RasterImage, registration: Pic
   for (let i = 0; i < size; i++) {
     const own = [0, 1, 2].map((c) => printed[3 * i + c]!);
     blank[i] = own.every((v, c) => Math.abs(v - background[c]!) <= PAPER) ? 1 : 0;
-    dark[i] = own.every((v, c) => v < DARK * background[c]!) ? 1 : 0;
-    print[i] = dark[i]!;
+    print[i] = own.every((v, c) => v < DARK * background[c]!) ? 1 : 0;
     const { hue, chroma } = onWhite(printed, i);
-    if (blank[i] || chroma < minChroma / 2) continue; // paler than the pen's, since a printer or a camera can deepen it
+    if (chroma < minChroma / 2) continue; // paler than the pen's, since a printer or a camera can deepen it
     const left = onWhite(lasting, i);
     if (left.chroma >= LASTING * chroma && near(hue) & (1 << stepOf(left.hue))) hues[i] = 1 << stepOf(hue);
   }
@@ -286,6 +284,8 @@ export function inkMask(photo: RasterImage, page: RasterImage, registration: Pic
     return mixed.get(bits)!;
   });
   const byPrint = spread(print, width, height, FRINGE);
+  const byEdge = spread(print.map((v) => 1 - v), width, height, 1);
+  const byThick = spread(byEdge.map((v) => 1 - v), width, height, THICK_FRINGE + 1);
 
   // The photo laid on the page: each page pixel is the mean of nine places in the photo.
   const back = invertHomography(homography);
@@ -317,18 +317,18 @@ export function inkMask(photo: RasterImage, page: RasterImage, registration: Pic
   const covered = seen.reduce((sum, v) => sum + v, 0) / size;
   const light = lightOf(colour, seen, blank, width, height);
   if (!light) return { mask, width, height, covered };
-  const around = smooth(colour, seen, width, height, FRINGE);
+  const [around, farAround] = [FRINGE, THICK_FRINGE].map((reach) => smooth(colour, seen, width, height, reach)) as [Float32Array, Float32Array];
   /** The hues of the ink at a pixel, in the light of a paper of that colour; `undefined` when it is not coloured enough. */
   const inkAt = (i: number, paper: Colour): { hue: number; same: number } | undefined => {
     const white = (from: Float32Array) => paper.map((v, c) => (255 * from[3 * i + c]!) / v) as Colour;
-    const own = white(colour);
-    const { hue, chroma } = hueOf(...own);
-    if (chroma < minChroma * (byPrint[i] ? BY_PRINT : 1) || chroma < MIN_SHARE * (255 - Math.min(...own))) return undefined;
+    const { hue, chroma } = hueOf(...white(colour));
+    if (chroma < minChroma * (byPrint[i] ? BY_PRINT : 1)) return undefined;
     const same = near(hue);
-    // Not by what is coloured on the page, whose colour is what is left of it all.
-    if (byPrint[i] || !expected[i]) {
-      const mean = hueOf(...white(around));
-      if (mean.chroma < (byPrint[i] ? FRINGE_CHROMA : NOISE_CHROMA) || !(same & (1 << stepOf(mean.hue)))) return undefined;
+    // The noise of a dark photo, too, has another hue than what is around it. (What is coloured on the page has its own around it.)
+    const print = byPrint[i] || byThick[i];
+    if (print || !expected[i]) {
+      const mean = hueOf(...white(byThick[i] ? farAround : around));
+      if ((print && mean.chroma < FRINGE_CHROMA) || !(same & (1 << stepOf(mean.hue)))) return undefined;
     }
     return { hue, same };
   };
@@ -351,19 +351,6 @@ export function inkMask(photo: RasterImage, page: RasterImage, registration: Pic
           if (known[b * across + a]) inAll = inkAt(i, other.map((w) => (w * bright) / (other[0] + other[1] + other[2])) as Colour) !== undefined;
         }
       if (inAll) mask[i] = 1;
-    }
-  // Under a letter's stroke the pen's colour hardly shows: ink on both sides of it goes on across it.
-  const found = Uint8Array.from(mask);
-  for (let y = GAP; y < height - GAP; y++)
-    for (let x = GAP; x < width - GAP; x++) {
-      const i = y * width + x;
-      if (found[i] || !dark[i]) continue;
-      const meets = (step: number) => {
-        let [before, after] = [false, false];
-        for (let k = 1; k <= GAP; k++) [before, after] = [before || !!found[i - k * step], after || !!found[i + k * step]];
-        return before && after;
-      };
-      if ([1, width, width + 1, width - 1].some(meets)) mask[i] = 1;
     }
   dropSpecks(mask, width, height, minArea);
   return { mask, width, height, covered };

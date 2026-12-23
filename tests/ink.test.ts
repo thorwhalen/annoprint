@@ -53,6 +53,11 @@ function shoot(source: RasterImage, { light = [1, 1, 1] as Colour, noise = 10 } 
 }
 
 const known = { ok: true, homography: invertHomography(TRUE) };
+/** A fit that is that many page pixels off, each way. */
+const off = (by: number) => {
+  const [g, h, i] = known.homography.slice(6) as [number, number, number];
+  return { ok: true, homography: known.homography.map((v, n) => (n < 6 ? v + by * [g, h, i][n % 3]! : v)) };
+};
 const plain = coloured(page(3));
 /** An underline, a strike through words, a circle and a tick in the margin. */
 const MARKS: [number, number][][] = [
@@ -77,7 +82,22 @@ function score(mask: Uint8Array, drawn: Uint8Array) {
 }
 const count = (m: Uint8Array) => m.reduce((sum, v) => sum + v, 0);
 
-describe('inkMask', () => {
+/** Red shifted by half a photo pixel to one side, blue to the other, as a lens does. */
+const fringed = (photo: RasterImage): RasterImage => {
+  const data = Uint8Array.from(photo.data);
+  for (let i = 4; i < data.length - 4; i += 4) (data[i] = (photo.data[i]! + photo.data[i + 4]!) / 2), (data[i + 2] = (photo.data[i + 2]! + photo.data[i - 2]!) / 2);
+  return { ...photo, data };
+};
+
+/** The page with blocks `[x, y, width, height]` of a colour, over which its print stays. */
+const blocks = (colour: Colour, areas: number[][]): RasterImage => {
+  const data = Uint8Array.from(plain.data);
+  for (const [a, b, w, h] of areas as [number, number, number, number][])
+    for (let y = b; y < b + h; y++) for (let x = a; x < a + w; x++) for (let c = 0; c < 3; c++) data[4 * (y * W + x) + c] = Math.min(data[4 * (y * W + x) + c]!, colour[c]!);
+  return { ...plain, data };
+};
+
+describe('inkMask', { timeout: 30_000 }, () => {
   it.each([['blue', BLUE], ['red', RED], ['green', GREEN]] as const)('finds what a %s pen drew, over the print too, in warm light and shadow', (_, colour) => {
     const { sheet, drawn } = draw(plain, MARKS, colour);
     const r = inkMask(shoot(sheet, { light: [1, 0.9, 0.72] }), plain, known);
@@ -88,7 +108,7 @@ describe('inkMask', () => {
     expect(r.covered).toBeGreaterThan(0.95);
   });
 
-  it('goes on across the letters that a strike runs through', () => {
+  it('finds a strike along its whole length, letters and all', () => {
     const { sheet } = draw(plain, [[[300, 200], [460, 203]]], BLUE);
     const { mask } = inkMask(shoot(sheet), plain, known);
     let columns = 0;
@@ -101,10 +121,10 @@ describe('inkMask', () => {
     expect(count(inkMask(shoot(draw(plain, MARKS, BLACK).sheet), plain, known).mask)).toBe(0);
   });
 
-  it('takes a highlighter over a whole paragraph for ink, not for yellow light', () => {
+  it.each([['bright', 0.35], ['pale', 0.6]])('takes a %s highlighter over a whole paragraph for ink, not for yellow light', (_, left) => {
     const data = Uint8Array.from(plain.data);
     const drawn = new Uint8Array(W * H);
-    for (let y = 250; y < 330; y++) for (let x = 60; x < 500; x++) (data[4 * (y * W + x) + 2]! *= 0.35), (drawn[y * W + x] = 1);
+    for (let y = 250; y < 330; y++) for (let x = 60; x < 500; x++) (data[4 * (y * W + x) + 2]! *= left), (drawn[y * W + x] = 1);
     const r = inkMask(shoot({ ...plain, data }), plain, known);
     expect(score(r.mask, drawn).right).toBeGreaterThan(0.97);
     const paper = [...drawn.keys()].filter((i) => drawn[i] && plain.data[4 * i]! > 200);
@@ -191,22 +211,44 @@ describe('inkMask', () => {
   });
 
   it('does not take the coloured fringe that a lens gives black print for ink', () => {
-    const fringed = (photo: RasterImage): RasterImage => {
-      const data = Uint8Array.from(photo.data); // red half a pixel to one side, blue to the other
-      for (let i = 4; i < data.length - 4; i += 4) (data[i] = (photo.data[i]! + photo.data[i + 4]!) / 2), (data[i + 2] = (photo.data[i + 2]! + photo.data[i - 2]!) / 2);
-      return { ...photo, data };
-    };
     expect(count(inkMask(fringed(shoot(plain)), plain, known).mask)).toBeLessThan(30);
     const { sheet, drawn } = draw(plain, MARKS, BLUE);
     const { found, right } = score(inkMask(fringed(shoot(sheet)), plain, known).mask, drawn);
     expect(Math.min(found, right)).toBeGreaterThan(0.95);
   });
 
+  it('does not take the fringe of large bold type for ink', () => {
+    // stems 6 pixels wide, as at 18 points
+    const bold = blocks([10, 10, 10], Array.from({ length: 24 }, (_, n) => [60 + 16 * n, 300 + 40 * (n % 2), 6, 27]));
+    expect(count(inkMask(fringed(shoot(bold)), bold, known).mask)).toBeLessThan(30);
+  });
+
+  it('leaves out a pale tint that is nearly the paper, printed a little stronger', () => {
+    const rows = [100, 164, 228, 292].map((y) => [40, y, 520, 32]);
+    expect(count(inkMask(shoot(blocks([241, 225, 208], rows)), blocks([243, 236, 226], rows), known).mask)).toBe(0);
+  });
+
+  it('leaves out the mixture of two printed colours where they touch', () => {
+    const bars = (from: number) => Array.from({ length: 8 }, (_, n) => [100 + 48 * n + from, 300, 24, 120]);
+    const chart = blocks([60, 90, 215], bars(0));
+    const red = blocks([215, 60, 60], bars(24));
+    chart.data.forEach((v, i) => (chart.data[i] = Math.min(v, red.data[i]!)));
+    expect(count(inkMask(shoot(chart), chart, off(0.5)).mask)).toBe(0);
+  });
+
+  it('finds a highlighter on a page with print all over, without a blank margin', () => {
+    const full = { ...plain, data: Uint8Array.from(plain.data) };
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let c = 0; c < 3; c++) full.data[4 * (y * W + x) + c] = plain.data[4 * ((40 + (y % 700)) * W + 40 + (x % 490)) + c]!;
+    const marked = { ...full, data: Uint8Array.from(full.data) };
+    const paper: number[] = [];
+    for (let y = 250; y < 330; y++) for (let x = 60; x < 500; x++) (marked.data[4 * (y * W + x) + 2]! *= 0.35), full.data[4 * (y * W + x)]! > 200 && paper.push(y * W + x);
+    const { mask } = inkMask(shoot(marked), full, known);
+    expect(paper.filter((i) => mask[i]).length / paper.length).toBeGreaterThan(0.95);
+    expect(count(mask)).toBeLessThan(80 * 440 * 1.05);
+  });
+
   it('does not take the table for ink when the fit is three pixels off', () => {
-    const [a, b, c, d, e, f, ...rest] = known.homography;
-    const [g, h, i] = rest as [number, number, number];
-    const off = [a! + 3 * g, b! + 3 * h, c! + 3 * i, d! + 3 * g, e! + 3 * h, f! + 3 * i, g, h, i];
-    expect(count(inkMask(shoot(plain), plain, { ok: true, homography: off }).mask)).toBe(0);
+    expect(count(inkMask(shoot(plain), plain, off(3)).mask)).toBe(0);
   });
 
   it('drops specks', () => {
@@ -223,10 +265,11 @@ describe('inkMask', () => {
     expect(() => inkMask(photo, plain, { ok: false, reason: 'another page', homography: known.homography })).toThrow(/another page/);
     expect(() => inkMask(page(3), plain, known)).toThrow(/in colour/);
     expect(() => inkMask(photo, plain, known, { pen: BLACK })).toThrow(/grey/);
+    for (const minChroma of [0, NaN, 300]) expect(() => inkMask(photo, plain, known, { minChroma })).toThrow(/minChroma/);
     expect(() => inkMask(photo, { data: new Uint8Array(5), width: 1, height: 1 }, known)).toThrow(/1 or 4 bytes/);
   });
 
-  it('works on what registerPhoto finds', { timeout: 30_000 }, async () => {
+  it('works on what registerPhoto finds', async () => {
     const { sheet, drawn } = draw(plain, MARKS, BLUE);
     const photo = shoot(sheet);
     const { found, right } = score(inkMask(photo, plain, await registerPhoto(photo, plain)).mask, drawn);

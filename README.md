@@ -98,13 +98,21 @@ const { mask, covered } = inkMask(photo, page, r);              // the photo in 
 inkMask(photo, page, r, { pen: [35, 60, 190] });               // only ink of about that hue
 ```
 
-`inkMask` says which pixels of the page a coloured pen or a highlighter marked. It goes by colour, so marks over the print are kept, and coloured light, a shadow, a thumb on the corner or tinted paper is not taken for ink. It uses no OpenCV, and refuses a photo that `registerPhoto` did not accept.
+`inkMask` says which pixels of the page a coloured pen or a highlighter marked. It goes by colour, so marks over the print are kept, and coloured light, a shadow or tinted paper is not taken for ink. It uses no OpenCV, and refuses a photo that `registerPhoto` did not accept. Render the page in colour at about 150 dpi; on a large photo it takes seconds, so run it in a worker.
 
-What it does not find, or only in part:
+It takes for ink what is not:
 
-- a black, grey or very dark (navy) pen; a dark blue ballpoint is found in good light;
-- a pen of a colour that the page has in that place: render the page in colour, or its coloured print counts as ink;
-- a stroke across very large type, a thin one across words drawn for a screen (LCD text), and a highlighter over half the page.
+- a finger on the page: keep them off it;
+- the coloured print of a page that was rendered in grey;
+- a printed grey picture under a reflection of another colour than the light (a window, in a room lit by lamps);
+- the edges of large bold type, when the lens shifts red against blue by most of a page pixel.
+
+It does not find, or only in part:
+
+- a black, grey or very dark (navy) pen;
+- a thin stroke of a dark blue, purple or green pen across words (beside them it is found), and any stroke across very large type;
+- a pen of a colour that the page has in that place;
+- a highlighter over a blank area of more than about 50 pixels each way, or over half the page, and a very pale one over a whole paragraph: that looks like coloured light.
 
 `pen` tells blue from red, not two close colours: orange and red, or yellow and orange, can come together, and a pen over a highlighter mixes with it.
 
