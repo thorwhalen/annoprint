@@ -36,8 +36,8 @@ export interface InkMask {
 const [HUES, SAME_HUE] = [24, 2];
 /** How far, in degrees, ink may be from the hue of the pen that was asked for. */
 const PEN_HUE = 24;
-/** Of the light a pixel absorbs, the difference between colours must be at least this share: what is left of black print is dark, not coloured. */
-const MIN_SHARE = 0.3;
+/** Of the light a pixel absorbs, the difference between colours must be at least this share: what is left of black print is dark, not coloured. A dark blue ballpoint, in the haze of a lens, has a quarter. */
+const MIN_SHARE = 0.18;
 /** Page pixels around coloured print where its colour is expected: the fit is that much off at worst. */
 const REACH = 4;
 /** A lens gives the edges of black print a coloured fringe, red on one side and blue on the other. It evens out over this many page pixels around; a pen's colour does not, and is at least `FRINGE_CHROMA` there. So does the noise of a dark photo, on blank paper too: there `NOISE_CHROMA` is enough. */
@@ -50,6 +50,8 @@ const LASTING = 0.12;
 const SQUARE = 48;
 /** Two squares side by side are in the same light when no colour of it differs by more than this share. */
 const SAME_LIGHT = 0.06;
+/** Ink only takes light away: a square with this many times the light of those around it, in any colour, is under a reflection. */
+const REFLECTED = 1.08;
 /** A page pixel this near the background's colour is paper; less light than `DARK` of it is print. */
 const [PAPER, DARK] = [24, 0.5];
 /** The page's background must be lighter than this to see ink on it. */
@@ -198,11 +200,14 @@ function lightOf(colour: Float32Array, seen: Uint8Array, blank: Uint8Array, widt
   const typical = own.filter((_, i) => known[i]).map((p) => total(p!)).sort((a, b) => a - b)[reached.length >> 1]!;
   const paper = own.map((p, i): Colour => {
     if (known[i]) return p!;
-    const sums = [0, 0, 0];
+    const [sums, lit]: [number[], number[]] = [[0, 0, 0], [0, 0, 0]];
+    let weights = 0;
     for (const j of reached) {
       const near = 1 / ((((j % across) - (i % across)) ** 2 + (Math.floor(j / across) - Math.floor(i / across)) ** 2) ** 2);
-      for (const c of [0, 1, 2]) sums[c]! += near * tints[j]![c]!;
+      weights += near;
+      for (const c of [0, 1, 2]) (sums[c]! += near * tints[j]![c]!), (lit[c]! += near * own[j]![c]!);
     }
+    if (p?.some((v, c) => v * weights > REFLECTED * lit[c]!)) return p;
     const tint = sums.map((v) => v / total(sums)) as Colour;
     // Ink only darkens: the colour it takes the least from says how bright the light is.
     const bright = p ? Math.max(...tint.map((t, c) => p[c]! / t)) : typical;
