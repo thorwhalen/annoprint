@@ -3,7 +3,7 @@ import { beforeAll, describe as group, expect, it } from 'vitest';
 import { readPdf } from '../src/node-io';
 import { candidates, describe, resolveTarget, uniqueWindow, reanchor } from '../src/anchoring';
 import { findQuote } from '../src/vendor/annoquest-anchor';
-import type { PageText, PdfText } from '../src/pdf';
+import { boxesOf, pageFromItems, type PageText, type PdfText } from '../src/pdf';
 import type { Quote } from '../src/schema';
 import type { Quote as VendoredQuote } from '../src/vendor/annoquest-anchor';
 
@@ -40,6 +40,33 @@ group('the page model', () => {
     expect(x0).toBeCloseTo(40 / 595.28, 2);
     expect(y1).toBeGreaterThan(1 - 770 / 841.89 - 0.01);
     expect(y1).toBeLessThan(1 - 770 / 841.89 + 0.02);
+  });
+});
+
+group('characters outside the basic plane', () => {
+  // Three runs on one line of a 600 x 100 page: a math italic letter, plain text, an emoji.
+  const run = (str: string, x: number, width: number) => ({ str, hasEOL: false, transform: [10, 0, 0, 10, x, 50], width, height: 10 });
+  const math = pageFromItems(1, 600, 100, [run('\u{1d465}\u{1d466} ', 60, 30), run('equals four', 120, 60), run('\u{1f600}', 300, 12)]);
+  const plain = pageFromItems(1, 600, 100, [run('xy ', 60, 30), run('equals four', 120, 60), run('z', 300, 12)]);
+
+  it('have a box for each code unit of the text', () => {
+    expect(math.text.length).toBe(plain.text.length + 3);
+    expect(math.boxes.length).toBe(4 * math.text.length);
+  });
+
+  it('do not shift the boxes of the words after them', () => {
+    const box = (p: PageText) => {
+      const r = resolveTarget([p], { page: 1, quote: 'equals four' });
+      return r.ok ? r.target.rects : undefined;
+    };
+    expect(box(math)).toEqual([expect.objectContaining({ x: 0.2, w: 0.1 })]);
+    expect(box(math)).toEqual(box(plain));
+  });
+
+  it('are found and drawn themselves, the last character of the page included', () => {
+    const r = resolveTarget([math], { page: 1, quote: '\u{1f600}' });
+    expect(r.ok && r.target.rects).toEqual([expect.objectContaining({ x: 0.5, w: 0.02 })]);
+    expect(boxesOf(math, 0, 4)).toHaveLength(1);
   });
 });
 
