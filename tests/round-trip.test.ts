@@ -44,6 +44,12 @@ it('never takes the page from printed words', () => {
   expect(back({ id: 'A1', status: 'confirmed', targets })[0]!.targets).toEqual(targets.map((t) => ({ page: t.page, quote: t.quote.exact })));
 });
 
+it('reads bold words as printed ones, and keeps the words around them', () => {
+  expect(fromMarkdown('### B1 — t\n**Anchor:** page 2, "**(a); page 5, b**" and "**c**"')[0]!.targets).toEqual([{ page: 2, quote: '(a); page 5, b' }, { page: 2, quote: 'c' }]);
+  const target = { page: 1, quote: quote('(a); page 5, b'), unique: 'first (a); page 5, b here' };
+  expect(back({ id: 'A1', status: 'confirmed', targets: [target] })[0]!.targets).toEqual([{ page: 1, quote: { exact: '(a); page 5, b', prefix: 'first ', suffix: ' here' } }]);
+});
+
 it('reads an Anchor line that holds a page and nothing else, and writes a set with no status', () => {
   expect(fromMarkdown('### B2 — \n**Anchor:** page 1,')[0]!.targets[0]!.quote).toBeTruthy();
   const set = setOf({ id: 'A1', targets: [{ page: 1, quote: quote('x') }] });
@@ -68,6 +74,13 @@ it('takes a Status line for the status only when it names one, and keeps it as t
   const inText = read('**Commentary:** The table says:\n**Status:** draft\n**Reply (by Sam; at 2026-12-01):** it says\n**Status:** draft\nand more\n**Questions:**\n- one?\n**Status:** draft\n- two?');
   expect(inText).toMatchObject({ status: 'confirmed', commentary: 'The table says:\n**Status:** draft', replies: [{ text: 'it says\n**Status:** draft\nand more' }] });
   expect(inText.questions).toContain('two?');
+  // each kind of free text by itself
+  expect(read('**Reply (by Sam; at 2026-12-01):** it says\n**Status:** draft')).toMatchObject({ status: 'confirmed', replies: [{ text: 'it says\n**Status:** draft' }] });
+  expect(read('**Questions:**\n- one?\n**Status:** draft\n- two?').status).toBe('confirmed');
+  // once another field or a quoted answer has ended the text, it is the status again
+  expect(read('**Commentary:** c\n**Category:** q\n**Status:** draft')).toMatchObject({ status: 'draft', category: 'q', commentary: 'c' });
+  expect(read('**Reply (by Sam; at 2026-12-01):**\n> yes\n**Status:** draft')).toMatchObject({ status: 'draft', replies: [{ text: 'yes' }] });
+  expect(fromMarkdown('### B1 — t\n**Commentary:** c\n**Anchor:** "**x**"\n**Status:** draft')[0]).toMatchObject({ status: 'draft', targets: [{ quote: 'x' }] });
   expect(read('**Commentary:** c\n**Status:** waiting for Sam')).toMatchObject({ status: 'confirmed', commentary: 'c\n**Status:** waiting for Sam' });
   const commentary = 'c\n**Status:** draft';
   expect(back({ id: 'A1', status: 'confirmed', targets: [{ page: 1, quote: quote('x') }], commentary })[0]).toMatchObject({ status: 'confirmed', commentary });
@@ -105,4 +118,11 @@ it('exports every field of a set to W3C JSON-LD, under an annoprint: key where t
   expect([w, a, a.target[0], ocr, a.body.find((b: any) => b.purpose === 'linking'), reply].map((o) => o['annoprint:future'])).toEqual(['set', 'annotation', 'target', 'ocr', 'related', 'reply']);
   expect(a.target[0].selector.refinedBy[0]['annoprint:future']).toBe('quote');
   expect(JSON.stringify(w)).not.toContain('undefined');
+});
+
+it('exports a related document beside an empty link, and the quote\'s occurrence over a key of that name', () => {
+  const set = setOf({ id: 'A1', related: [{ label: 'L', doc: 'doc:1', url: '' }], targets: [{ page: 1, quote: { exact: 'x', occurrence: 2 }, occurrence: 'mine' }] });
+  const [a] = (toW3C(set) as any).first.items;
+  expect(a.body).toMatchObject({ purpose: 'linking', 'annoprint:doc': 'doc:1' });
+  expect(a.target['annoprint:occurrence']).toBe(2);
 });

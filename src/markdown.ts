@@ -16,7 +16,7 @@
  * quote of printed text (a target); inside a quoted passage the rest of the passage is that quote's
  * context, and the words before the passage are a `near` hint. `page N,` opening the line, or after
  * the `;` that ends a target, is the page of what follows (else the `**Page:**` line's, else the
- * default). The status is that of a `**Status:**` line before the commentary, questions and replies;
+ * default). The status is that of a `**Status:**` line outside the commentary, questions and replies;
  * without one it is to-confirm when the commentary says "to confirm", else confirmed. The
  * OCR line's quoted strings are the raw reading; Commentary runs to the next field, heading or
  * `---`. Anything else in a section is added to the commentary rather than dropped.
@@ -109,6 +109,12 @@ const QUOTED = /["“]([^"”]*)["”]/g;
 // `page 3,` where `toMarkdown` writes it: opening the line, or after the `;` that follows a target. Elsewhere
 // ("the box under Page 2") the words are printed text, or a description.
 const PAGE_OF_TARGET = /(?:^|["”*)]\s*;)\s*(?:page|p\.)\s*([1-9]\d*)\s*(?:,|(?=["“*]))/gi;
+const boldSpans = (s: string) => [...s.matchAll(/\*\*(.+?)\*\*/g)];
+/** The pages an Anchor line states, and where the text they hold for begins. Bold words are printed ones: they state none. */
+const pagesStated = (anchor: string, bolds = boldSpans(anchor)) =>
+  [...anchor.matchAll(PAGE_OF_TARGET)]
+    .filter((m) => !bolds.some((b) => b.index! < m.index! && m.index! < b.index! + b[0].length - 2))
+    .map((m) => ({ end: m.index! + m[0].length, page: Number(m[1]) }));
 const plain = (s: string) => s.replace(/\*\*/g, '');
 const trimDots = (s: string) => s.replace(/^\s*(…|\.\.\.)/, '').replace(/(…|\.\.\.)\s*$/, '');
 
@@ -120,9 +126,8 @@ const trimDots = (s: string) => s.replace(/^\s*(…|\.\.\.)/, '').replace(/(…|
  * the quote.
  */
 function anchorTargets(anchor: string, defaultPage: number, fallback: string): TargetInput[] {
-  const bolds = [...anchor.matchAll(/\*\*(.+?)\*\*/g)];
-  const inBold = (at: number) => bolds.some((b) => b.index! < at && at < b.index! + b[0].length - 2);
-  const stated = [...anchor.matchAll(PAGE_OF_TARGET)].filter((m) => !inBold(m.index!)).map((m) => ({ end: m.index! + m[0].length, page: Number(m[1]) }));
+  const bolds = boldSpans(anchor);
+  const stated = pagesStated(anchor, bolds);
   const statedAt = (at: number) => stated.filter((s) => s.end <= at).at(-1);
   const pageAt = (at: number) => statedAt(at)?.page ?? defaultPage;
   const passages = [...anchor.matchAll(QUOTED)].map((m) => ({ start: m.index!, end: m.index! + m[0].length, inner: m[1]! }));
@@ -209,8 +214,8 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
     const reply = REPLY.exec(line);
     const head = reply ? replyHeader(reply[1]!) : undefined;
     const field = FIELD.exec(line);
-    // A Status line comes before the free text: in a commentary, a question or an answer it is somebody's words.
-    const inText = !!(cur.fields.commentary || cur.fields.questions || cur.fields.question || cur.replies.length);
+    // Inside a commentary, the questions or an answer, a Status line is somebody's words.
+    const inText = (open && !open.quoted) || /^(commentary|questions?)$/.test(cur.field);
     const m = field && inText && /^status$/i.test(field[1]!) ? null : field;
     if (head) {
       const inline = reply![2]!;
@@ -249,7 +254,7 @@ export function toMarkdown(set: AnnotationSet): string {
           const at = u.indexOf(t.quote.exact);
           const shown = at >= 0 ? `${u.slice(0, at)}**${t.quote.exact}**${u.slice(at + t.quote.exact.length)}` : `**${t.quote.exact}**`;
           // Printed words that would read as the page of another target: the quote alone.
-          return `page ${t.page}, "${`"${shown}"`.search(PAGE_OF_TARGET) < 0 ? shown : `**${t.quote.exact}**`}"`;
+          return `page ${t.page}, "${pagesStated(`"${shown}"`).length ? `**${t.quote.exact}**` : shown}"`;
         })
         .join('; ');
       const lines = [`### ${a.id} — ${oneLine(a.title ?? a.ocr?.text ?? a.ocr?.raw ?? '')}`.trimEnd(), oneLine(`**Anchor:** ${anchors}.`)];

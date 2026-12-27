@@ -96,7 +96,7 @@ annoprint export annotations.json --format w3c                           # W3C W
 
 The replica shows the pages with the marks drawn in ink, numbered in the margin, and the list beside (a bottom sheet on a phone); `#A7` opens one annotation; layers and categories toggle in its Layers sheet. For a long set, the set's `frontMatter` (`text`, and `groups` of `{title, text, ids}`, or `plain` in place of `text` for text shown as written, not as Markdown) puts an introduction and "review these first" lists above the pages, and `labels` renames the "Agent's note" and "Questions" headings. Publish it where the person reads, privately, and give the link.
 
-Already have annotations written by hand in the `### A1 — title` / `**Anchor:**` (bold = the printed words) / `**OCR:**` / `**Commentary:**` shape (`page 3,` opening the Anchor line gives the page, a `**Status:**` line before the commentary one of `draft`, `to-confirm`, `confirmed`; someone else's answer is `**Reply (by <name>; at <date>):**` followed by `> ` lines, never part of the commentary)? `annoprint import notes.md --pdf source.pdf --title "<doc>" --out annotations.json` turns them into a set in one step.
+Already have annotations written by hand in the `### A1 — title` / `**Anchor:**` (bold = the printed words) / `**OCR:**` / `**Commentary:**` shape (`page 3,` opening the Anchor line gives the page, a `**Status:**` line above the commentary one of `draft`, `to-confirm`, `confirmed`; someone else's answer is `**Reply (by <name>; at <date>):**` followed by `> ` lines, never part of the commentary)? `annoprint import notes.md --pdf source.pdf --title "<doc>" --out annotations.json` turns them into a set in one step.
 
 ## Not yet in annoprint
 
