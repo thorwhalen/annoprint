@@ -42,6 +42,8 @@ export interface PageText {
   text: string;
   /** For each UTF-16 code unit of `text` (what `position` counts; both halves of an emoji or a math italic letter have the letter's box): its box as [x0, y0, x1, y1] fractions, top-left origin; a joining space gets a zero-width box at the end of the run before it. */
   boxes: Float32Array;
+  /** For each code unit, the way its run goes on the page as shown: 0 right, 1 left, 2 down, 3 up. Absent: all to the right. */
+  ways?: Uint8Array;
 }
 
 export interface PdfText {
@@ -67,6 +69,8 @@ export function pageFromItems(n: number, width: number, height: number, items: I
   const [ta, tb, tc, td, te, tf] = transform as [number, number, number, number, number, number];
   let text = '';
   const boxes: number[] = [];
+  const ways: number[] = [];
+  let way = 0;
   /** The box, on the page as shown, of what lies between two opposite corners in PDF coordinates. */
   const boxOf = (px: number, py: number, qx: number, qy: number): [number, number, number, number] => {
     const [x0, y0, x1, y1] = [ta * px + tc * py + te, tb * px + td * py + tf, ta * qx + tc * qy + te, tb * qx + td * qy + tf];
@@ -75,7 +79,10 @@ export function pageFromItems(n: number, width: number, height: number, items: I
   const pushChar = (ch: string, box: [number, number, number, number]) => {
     text += ch;
     // Offsets count code units, and a character outside the basic plane is two of them.
-    for (let unit = 0; unit < ch.length; unit++) boxes.push(...box);
+    for (let unit = 0; unit < ch.length; unit++) {
+      boxes.push(...box);
+      ways.push(way);
+    }
   };
   let lastEnd: [number, number, number, number] = [0, 0, 0, 0];
   const space = () => {
@@ -88,6 +95,7 @@ export function pageFromItems(n: number, width: number, height: number, items: I
     const scale = Math.hypot(a, b);
     const size = scale || Math.abs(d) || it.height;
     const [ux, uy] = scale ? [a / scale, b / scale] : [1, 0];
+    const [dx, dy] = [ta * ux + tc * uy, tb * ux + td * uy];
     /** The box from `from` to `to` along the run, descender to ascender. */
     const span = (from: number, to: number) => {
       const [down, up] = [-0.22 * size, 0.78 * size];
@@ -95,6 +103,7 @@ export function pageFromItems(n: number, width: number, height: number, items: I
     };
     const chars = Array.from(it.str);
     if (chars.length) {
+      way = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 0 : 1) : dy > 0 ? 2 : 3;
       const weights = chars.map(charWidth);
       const total = weights.reduce((s, w) => s + w, 0) || chars.length;
       let x = 0;
@@ -107,16 +116,21 @@ export function pageFromItems(n: number, width: number, height: number, items: I
     }
     if (it.hasEOL) space();
   }
-  return { n, width, height, text, boxes: Float32Array.from(boxes) };
+  return { n, width, height, text, boxes: Float32Array.from(boxes), ways: Uint8Array.from(ways) };
 }
 
-/** How far apart two boxes that share an edge can come out, as `Float32Array` stores them. */
-const TOUCHING = 1e-6;
+/** A box as its run sees it: start and end along the run, then the two sides across it. */
+function alongRun(way: number, x0: number, y0: number, x1: number, y1: number): [number, number, number, number] {
+  if (way === 0) return [x0, x1, y0, y1];
+  if (way === 1) return [-x1, -x0, y0, y1];
+  return way === 2 ? [y0, y1, x0, x1] : [-y1, -y0, x0, x1];
+}
 
-/** The union box of chars `[start, end)` on a page, as one rectangle per line. */
+/** The boxes of chars `[start, end)` on a page, one rectangle per line. */
 export function boxesOf(page: PageText, start: number, end: number): Box[] {
   const lines: Box[] = [];
   let cur: [number, number, number, number] | undefined;
+  let curWay = 0;
   const flush = () => {
     if (cur) lines.push({ x: cur[0], y: cur[1], w: cur[2] - cur[0], h: cur[3] - cur[1] });
     cur = undefined;
@@ -124,9 +138,15 @@ export function boxesOf(page: PageText, start: number, end: number): Box[] {
   for (let i = start; i < end; i++) {
     const x0 = page.boxes[4 * i]!, y0 = page.boxes[4 * i + 1]!, x1 = page.boxes[4 * i + 2]!, y1 = page.boxes[4 * i + 3]!;
     if ((x1 <= x0 || y1 <= y0) && page.text[i] === ' ') continue; // a joining space has no ink
-    // A new line when this char starts left of the current box or does not overlap it vertically.
-    // (Characters of a run up or down the page only touch, give or take the rounding of the boxes.)
-    if (cur && (x0 < cur[0] - 0.002 || y0 > cur[3] + TOUCHING || y1 < cur[1] - TOUCHING)) flush();
+    // A new line when this char goes another way, starts before the current box (left of it, for text that
+    // goes right), or does not overlap it across the line.
+    const way = page.ways?.[i] ?? 0;
+    if (cur) {
+      const [start0, , near0, far0] = alongRun(way, ...cur);
+      const [start1, , near1, far1] = alongRun(way, x0, y0, x1, y1);
+      if (way !== curWay || start1 < start0 - 0.002 || near1 > far0 || far1 < near0) flush();
+    }
+    curWay = way;
     if (!cur) cur = [x0, y0, x1, y1];
     else cur = [Math.min(cur[0], x0), Math.min(cur[1], y0), Math.max(cur[2], x1), Math.max(cur[3], y1)];
   }

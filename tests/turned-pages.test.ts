@@ -60,6 +60,27 @@ it('gives words that run up the margin one tall box', async () => {
   expect((box!.y + box!.h) * 800).toBeCloseTo(700, 1);
 });
 
+/** Two lines at normal leading, going `turn` degrees counter-clockwise on a plain page; the second is the next one for its reader. */
+async function twoLines(turn: number) {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const page = doc.addPage([600, 800]);
+  const t = (turn * Math.PI) / 180;
+  const [x, y] = [300, 400];
+  page.drawText('alpha beta gamma', { x, y, size: SIZE, font, rotate: degrees(turn) });
+  page.drawText('delta epsilon', { x: x + 24 * Math.sin(t), y: y - 24 * Math.cos(t), size: SIZE, font, rotate: degrees(turn) });
+  return (await readPdf(await doc.save())).pages[0]!;
+}
+
+it.each([0, 90, 180, 270])('gives a quote over two lines one box a line, for text turned by %i degrees', async (turn) => {
+  const page = await twoLines(turn);
+  const boxes = boxesOf(page, page.text.indexOf('beta'), page.text.indexOf('epsilon') + 7);
+  expect(boxes).toHaveLength(2);
+  // each is one letter high across its line
+  for (const { w, h } of boxes) expect(turn % 180 ? w * 600 : h * 800).toBeCloseTo(SIZE, 1);
+  expect(boxesOf(page, 0, 16)).toHaveLength(1);
+});
+
 it('keeps the text, the positions and the check of a set made before', async () => {
   const { pdf } = await made(cases['turned by a quarter'][0]);
   const draft = { id: 's', source: { title: 'T' }, annotations: [{ id: 'A1', title: 't', targets: [{ page: 1, quote: 'owner' }] }] };
