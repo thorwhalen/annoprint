@@ -1,0 +1,89 @@
+/** Where the words of a turned or cropped page are: as the page is shown, which is how a box is stored and drawn. */
+import { readFileSync } from 'node:fs';
+import { degrees, PDFDocument, PDFName, PDFNumber, StandardFonts, type PDFPage } from 'pdf-lib';
+import { expect, it } from 'vitest';
+import { anchorSet, checkSet } from '../src/capture';
+import { readPdf } from '../src/node-io';
+import { boxesOf, unionBox } from '../src/pdf';
+
+const WORDS = 'Name an owner for every goal';
+const SIZE = 20;
+
+/** A page of 600 by 800 points with WORDS drawn from (x, y), turned `turn` degrees counter-clockwise. */
+async function made({ x, y, turn = 0, set }: { x: number; y: number; turn?: number; set?: (page: PDFPage) => void }) {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const page = doc.addPage([600, 800]);
+  page.drawText(WORDS, { x, y, size: SIZE, font, rotate: degrees(turn) });
+  set?.(page);
+  const pdf = await readPdf(await doc.save());
+  return { pdf, page: pdf.pages[0]!, length: font.widthOfTextAtSize(WORDS, SIZE) };
+}
+
+const cases = {
+  // [how the page is made, its size as shown, the start of the baseline as shown (from the top left)]
+  'plain': [{ x: 50, y: 700 }, [600, 800], [50, 100]],
+  'cropped': [{ x: 150, y: 500, set: (p: PDFPage) => p.setCropBox(100, 50, 400, 600) }, [400, 600], [50, 150]],
+  'turned by a quarter': [{ x: 300, y: 200, turn: 90, set: (p: PDFPage) => p.setRotation(degrees(90)) }, [800, 600], [200, 300]],
+  'turned by a half': [{ x: 500, y: 700, turn: 180, set: (p: PDFPage) => p.setRotation(degrees(180)) }, [600, 800], [100, 700]],
+  'turned by three quarters': [{ x: 200, y: 700, turn: 270, set: (p: PDFPage) => p.setRotation(degrees(270)) }, [800, 600], [100, 400]],
+  'turned and cropped': [{ x: 300, y: 200, turn: 90, set: (p: PDFPage) => { p.setRotation(degrees(90)); p.setCropBox(100, 50, 400, 600); } }, [600, 400], [150, 200]],
+  'in another unit': [{ x: 50, y: 700, set: (p: PDFPage) => p.node.set(PDFName.of('UserUnit'), PDFNumber.of(2)) }, undefined, [50, 100]],
+} as const;
+
+for (const [name, [how, size, [left, baseline]]] of Object.entries(cases)) {
+  it(`gives the words of a page that is ${name} one box, where they are shown`, async () => {
+    const { page, length } = await made(how);
+    if (size) expect([page.width, page.height]).toEqual(size);
+    const [W, H] = size ?? [600, 800];
+    expect(page.text.trim()).toBe(WORDS);
+    const boxes = boxesOf(page, 0, WORDS.length);
+    expect(boxes).toHaveLength(1);
+    const { x, y, w, h } = boxes[0]!;
+    expect(x * W).toBeCloseTo(left, 1);
+    expect((y + h) * H).toBeCloseTo(baseline + 0.22 * SIZE, 1);
+    expect(Math.abs(w * W - length)).toBeLessThan(2); // the two libraries do not kern alike
+    expect(h * H).toBeCloseTo(SIZE, 1);
+    // the characters run along the words
+    const owner = unionBox(boxesOf(page, WORDS.indexOf('owner'), WORDS.indexOf('owner') + 5))!;
+    expect(owner.x).toBeGreaterThan(x);
+    expect(owner.x + owner.w).toBeLessThan(x + w);
+  });
+}
+
+it('gives words that run up the margin one tall box', async () => {
+  const { page, length } = await made({ x: 40, y: 100, turn: 90 });
+  const [box, ...more] = boxesOf(page, 0, WORDS.length);
+  expect(more).toEqual([]);
+  expect(Math.abs(box!.h * 800 - length)).toBeLessThan(2);
+  expect(box!.w * 600).toBeCloseTo(SIZE, 1);
+  expect((box!.y + box!.h) * 800).toBeCloseTo(700, 1);
+});
+
+it('keeps the text, the positions and the check of a set made before', async () => {
+  const { pdf } = await made(cases['turned by a quarter'][0]);
+  const draft = { id: 's', source: { title: 'T' }, annotations: [{ id: 'A1', title: 't', targets: [{ page: 1, quote: 'owner' }] }] };
+  const { set } = anchorSet(draft, pdf);
+  const target = set.annotations[0]!.targets[0]!;
+  // what an earlier version stored: the same words and position, other boxes
+  const wrong = { x: 0.375, y: 0.6, w: 0.07, h: 0.03 };
+  const before = { ...set, annotations: [{ ...set.annotations[0]!, targets: [{ ...target, box: wrong, rects: [wrong] }] }] };
+  expect(checkSet(before, pdf)).toMatchObject({ ok: true, problems: [], warnings: [] });
+  expect(anchorSet(before, pdf).set).toEqual(set); // anchoring again mends the boxes, and moves nothing else
+});
+
+it('measures a plain page as before', async () => {
+  const pdf = await readPdf(new Uint8Array(readFileSync(new URL('./fixtures/sample.pdf', import.meta.url))));
+  const page = pdf.pages[0]!;
+  const start = page.text.indexOf('share it before nine');
+  expect(boxesOf(page, start, start + 20).map((b) => Object.values(b).map((v) => Math.round(v * 1e4) / 1e4))).toMatchInlineSnapshot(`
+    [
+      [
+        0.0672,
+        0.1821,
+        0.1582,
+        0.0131,
+      ],
+    ]
+  `);
+});

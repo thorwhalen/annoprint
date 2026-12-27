@@ -27,7 +27,7 @@ export async function readPdf(
       const vp = page.getViewport({ scale: 1 });
       const tc = await page.getTextContent();
       const items = (tc.items as unknown[]).filter((i): i is Item => typeof (i as Item).str === 'string');
-      pages.push(pageFromItems(n, vp.width, vp.height, items));
+      pages.push(pageFromItems(n, vp.width, vp.height, items, { transform: vp.transform }));
     }
     const fingerprint = doc.fingerprints?.[0] ?? undefined;
     return { pages, ...(fingerprint ? { fingerprint } : {}) };

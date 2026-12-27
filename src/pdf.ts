@@ -58,44 +58,60 @@ export interface Item {
   height: number;
 }
 
-/** Build one page's text and boxes from pdf.js text items. Exported for tests. */
-export function pageFromItems(n: number, width: number, height: number, items: Item[]): PageText {
+/**
+ * Build one page's text and boxes from pdf.js text items. `width` and `height` are the page's as it is
+ * shown, and `transform` takes PDF coordinates to it (a pdf.js viewport's `transform` at scale 1): it
+ * holds the page's rotation, crop box and unit. The default is a page with none of them.
+ */
+export function pageFromItems(n: number, width: number, height: number, items: Item[], { transform = [1, 0, 0, -1, 0, height] }: { transform?: number[] } = {}): PageText {
+  const [ta, tb, tc, td, te, tf] = transform as [number, number, number, number, number, number];
   let text = '';
   const boxes: number[] = [];
-  const pushChar = (ch: string, x0: number, y0: number, x1: number, y1: number) => {
+  /** The box, on the page as shown, of what lies between two opposite corners in PDF coordinates. */
+  const boxOf = (px: number, py: number, qx: number, qy: number): [number, number, number, number] => {
+    const [x0, y0, x1, y1] = [ta * px + tc * py + te, tb * px + td * py + tf, ta * qx + tc * qy + te, tb * qx + td * qy + tf];
+    return [Math.min(x0, x1) / width, Math.min(y0, y1) / height, Math.max(x0, x1) / width, Math.max(y0, y1) / height];
+  };
+  const pushChar = (ch: string, box: [number, number, number, number]) => {
     text += ch;
     // Offsets count code units, and a character outside the basic plane is two of them.
-    for (let unit = 0; unit < ch.length; unit++) boxes.push(x0 / width, 1 - y1 / height, x1 / width, 1 - y0 / height);
+    for (let unit = 0; unit < ch.length; unit++) boxes.push(...box);
   };
-  let lastEnd: [number, number, number] = [0, 0, 0];
+  let lastEnd: [number, number, number, number] = [0, 0, 0, 0];
   const space = () => {
-    if (!text.length || text.endsWith(' ')) return;
-    const [x, y0, y1] = lastEnd;
-    pushChar(' ', x, y0, x, y1);
+    if (text.length && !text.endsWith(' ')) pushChar(' ', lastEnd);
   };
   for (const it of items) {
     const [a, b, , d, e, f] = it.transform as [number, number, number, number, number, number];
-    // Font size from the text matrix; the run's baseline is at (e, f). Rotated text gets its
-    // axis-aligned approximation.
-    const size = Math.hypot(a, b) || Math.abs(d) || it.height;
-    const y0 = f - 0.22 * size; // descender
-    const y1 = f + 0.78 * size; // ascender
+    // Font size from the text matrix; the run's baseline starts at (e, f) and goes along (ux, uy), with
+    // the letters' tops on its left. Text at a slant gets, per character, the box around its diagonal.
+    const scale = Math.hypot(a, b);
+    const size = scale || Math.abs(d) || it.height;
+    const [ux, uy] = scale ? [a / scale, b / scale] : [1, 0];
+    /** The box from `from` to `to` along the run, descender to ascender. */
+    const span = (from: number, to: number) => {
+      const [down, up] = [-0.22 * size, 0.78 * size];
+      return boxOf(e + ux * from - uy * down, f + uy * from + ux * down, e + ux * to - uy * up, f + uy * to + ux * up);
+    };
     const chars = Array.from(it.str);
     if (chars.length) {
       const weights = chars.map(charWidth);
       const total = weights.reduce((s, w) => s + w, 0) || chars.length;
-      let x = e;
+      let x = 0;
       chars.forEach((ch, i) => {
         const w = (it.width * weights[i]!) / total;
-        pushChar(ch, x, y0, x + w, y1);
+        pushChar(ch, span(x, x + w));
         x += w;
       });
-      lastEnd = [e + it.width, y0, y1];
+      lastEnd = span(it.width, it.width);
     }
     if (it.hasEOL) space();
   }
   return { n, width, height, text, boxes: Float32Array.from(boxes) };
 }
+
+/** How far apart two boxes that share an edge can come out, as `Float32Array` stores them. */
+const TOUCHING = 1e-6;
 
 /** The union box of chars `[start, end)` on a page, as one rectangle per line. */
 export function boxesOf(page: PageText, start: number, end: number): Box[] {
@@ -107,9 +123,10 @@ export function boxesOf(page: PageText, start: number, end: number): Box[] {
   };
   for (let i = start; i < end; i++) {
     const x0 = page.boxes[4 * i]!, y0 = page.boxes[4 * i + 1]!, x1 = page.boxes[4 * i + 2]!, y1 = page.boxes[4 * i + 3]!;
-    if (x1 <= x0 && page.text[i] === ' ') continue; // a joining space has no ink
+    if ((x1 <= x0 || y1 <= y0) && page.text[i] === ' ') continue; // a joining space has no ink
     // A new line when this char starts left of the current box or does not overlap it vertically.
-    if (cur && (x0 < cur[0] - 0.002 || y0 > cur[3] || y1 < cur[1])) flush();
+    // (Characters of a run up or down the page only touch, give or take the rounding of the boxes.)
+    if (cur && (x0 < cur[0] - 0.002 || y0 > cur[3] + TOUCHING || y1 < cur[1] - TOUCHING)) flush();
     if (!cur) cur = [x0, y0, x1, y1];
     else cur = [Math.min(cur[0], x0), Math.min(cur[1], y0), Math.max(cur[2], x1), Math.max(cur[3], y1)];
   }
