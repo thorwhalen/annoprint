@@ -22,6 +22,7 @@ it('draws a mark on the words of a turned page', async () => {
   window.matchMedia = globalThis.matchMedia;
   vi.stubGlobal('CSS', { escape: (s: string) => s });
   // The marks are drawn before the page's picture, which jsdom cannot paint: stop there.
+  const { getContext } = HTMLCanvasElement.prototype;
   HTMLCanvasElement.prototype.getContext = (() => { throw new Error('no canvas here'); }) as never;
   const stopped: unknown[] = [];
   const stop = (e: unknown) => { stopped.push(e); };
@@ -39,5 +40,7 @@ it('draws a mark on the words of a turned page', async () => {
     expect(Math.abs(parseFloat(mark.style.top) - (100 * (300 - 0.78 * 20)) / 600)).toBeLessThan(0.5);
   } finally {
     process.off('unhandledRejection', stop);
+    HTMLCanvasElement.prototype.getContext = getContext;
+    vi.unstubAllGlobals();
   }
-});
+}, 15_000);

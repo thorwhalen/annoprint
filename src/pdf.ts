@@ -89,16 +89,18 @@ export function pageFromItems(n: number, width: number, height: number, items: I
     if (text.length && !text.endsWith(' ')) pushChar(' ', lastEnd);
   };
   for (const it of items) {
-    const [a, b, , d, e, f] = it.transform as [number, number, number, number, number, number];
-    // Font size from the text matrix; the run's baseline starts at (e, f) and goes along (ux, uy), with
-    // the letters' tops on its left. Text at a slant gets, per character, the box around its diagonal.
-    const scale = Math.hypot(a, b);
-    const size = scale || Math.abs(d) || it.height;
-    const [ux, uy] = scale ? [a / scale, b / scale] : [1, 0];
+    const [a, b, c, d, e, f] = it.transform as [number, number, number, number, number, number];
+    // Font size from the text matrix; the run's baseline starts at (e, f) and goes along (ux, uy), the
+    // right angle nearest its direction: a slant (a scan a little askew) is taken as level, so that the
+    // boxes of one line never reach into the next. The letters' tops are on the run's left, or on its
+    // right when the text is mirrored.
+    const size = Math.hypot(a, b) || Math.abs(d) || it.height;
+    const [ux, uy] = Math.abs(a) >= Math.abs(b) ? [a < 0 ? -1 : 1, 0] : [0, b < 0 ? -1 : 1];
+    const side = a * d - b * c < 0 ? -1 : 1;
     const [dx, dy] = [ta * ux + tc * uy, tb * ux + td * uy];
     /** The box from `from` to `to` along the run, descender to ascender. */
     const span = (from: number, to: number) => {
-      const [down, up] = [-0.22 * size, 0.78 * size];
+      const [down, up] = [-0.22 * size * side, 0.78 * size * side];
       return boxOf(e + ux * from - uy * down, f + uy * from + ux * down, e + ux * to - uy * up, f + uy * to + ux * up);
     };
     const chars = Array.from(it.str);

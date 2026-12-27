@@ -4,7 +4,7 @@ import { degrees, PDFDocument, PDFName, PDFNumber, StandardFonts, type PDFPage }
 import { expect, it } from 'vitest';
 import { anchorSet, checkSet } from '../src/capture';
 import { readPdf } from '../src/node-io';
-import { boxesOf, unionBox } from '../src/pdf';
+import { boxesOf, pageFromItems, unionBox } from '../src/pdf';
 
 const WORDS = 'Name an owner for every goal';
 const SIZE = 20;
@@ -79,6 +79,20 @@ it.each([0, 90, 180, 270])('gives a quote over two lines one box a line, for tex
   // each is one letter high across its line
   for (const { w, h } of boxes) expect(turn % 180 ? w * 600 : h * 800).toBeCloseTo(SIZE, 1);
   expect(boxesOf(page, 0, 16)).toHaveLength(1);
+});
+
+it.each([-1, -0.5, 0.5, 1, 20])('keeps the lines apart of text at a slant of %d degrees', async (turn) => {
+  const page = await twoLines(turn);
+  const boxes = boxesOf(page, page.text.indexOf('beta'), page.text.indexOf('epsilon') + 7);
+  expect(boxes).toHaveLength(2);
+  for (const { h } of boxes) expect(h * 800).toBeCloseTo(SIZE, 1);
+});
+
+it('puts the box of mirrored text on its letters', () => {
+  const run = (transform: number[]) => boxesOf(pageFromItems(1, 600, 800, [{ str: 'Name', hasEOL: false, width: 50, height: 20, transform }]), 0, 4).map(({ x, y, w, h }) => [x * 600, y * 800, w * 600, h * 800].map(Math.round));
+  expect(run([20, 0, 0, 20, 300, 400])).toEqual([[300, 384, 50, 20]]);
+  expect(run([-20, 0, 0, 20, 300, 400])).toEqual([[250, 384, 50, 20]]); // left for right
+  expect(run([20, 0, 0, -20, 300, 400])).toEqual([[300, 396, 50, 20]]); // top for bottom
 });
 
 it('keeps the text, the positions and the check of a set made before', async () => {
