@@ -242,8 +242,8 @@ export function resolveTarget(pages: PageText[], input: TargetInput, { minQualit
     page: page.n,
     quote: { ...Object.fromEntries(writtenOnQuote), ...quote },
     position: { start: pick.start, end: pick.end },
-    ...(box ? { box: round(box) } : input.box ? { box: input.box } : {}),
-    ...(rects.length ? { rects: rects.map(round) } : {}),
+    ...(box ? { box: storedBox(box) } : input.box ? { box: input.box } : {}),
+    ...(rects.length ? { rects: rects.map(storedBox) } : {}),
     ...(unique ? { unique } : {}),
   };
   return { ok: true, target, how: pick.how, quality: pick.quality, ...(decidedBy ? { decidedBy } : {}) };
@@ -251,7 +251,7 @@ export function resolveTarget(pages: PageText[], input: TargetInput, { minQualit
 
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
 /** A box as a set stores it. */
-export const round = (b: Box): Box => ({ x: r4(b.x), y: r4(b.y), w: r4(b.w), h: r4(b.h) });
+export const storedBox = (b: Box): Box => ({ x: r4(b.x), y: r4(b.y), w: r4(b.w), h: r4(b.h) });
 
 /** Find an anchored target's passage again on a page (a check, and re-anchoring after the page changed). */
 export function reanchor(page: PageText, target: Target): { start: number; end: number; how: 'exact' | 'fuzzy' } | undefined {

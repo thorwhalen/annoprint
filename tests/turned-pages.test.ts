@@ -148,13 +148,42 @@ it('keeps no box of the old measure on a target it cannot anchor', async () => {
   expect(kept.annotations[0]!.targets[0]!.box).toEqual(set.annotations[0]!.targets[0]!.box);
 });
 
-it('takes a box written since, or one of a page whose words changed, as it is', async () => {
-  const { pdf, set, before } = await madeBefore();
-  const start = (input: unknown) => anchorSet(input, pdf).set.annotations[0]!.targets[0]!.position!.start;
+/** Where the one target of a set lands, or its box when it has no quote. */
+const landed = (input: unknown, pdf: Parameters<typeof anchorSet>[1]) => anchorSet(input, pdf).set.annotations[0]!.targets[0]!;
+
+it('takes a box written since as it is, however little it moved', async () => {
+  const { pdf, before, old } = await madeBefore();
   const [first] = boxesOf(pdf.pages[0]!, 6, 10);
-  expect(start(before({ quote: 'goal', box: first }))).toBe(6);
-  const revised = { ...before({ quote: 'goal' }), source: { ...set.source, boxModel: 'helvetica-estimate/1', pages: [{ ...set.source.pages![0]!, textHash: 'other' }] } };
-  expect(start(revised)).toBe(6); // the old box as it stands, for want of a better one
+  expect(landed(before({ quote: 'goal', box: first }), pdf).position!.start).toBe(6);
+  const nudged = { ...old, x: old.x + 0.001 };
+  expect(anchorSet(before({ quote: 'nowhere to be found', box: nudged }), pdf).set.annotations[0]!.targets[0]!.box).toEqual(nudged);
+});
+
+it('keeps the box of a mark made into a region, which has no quote', async () => {
+  const { pdf, before } = await madeBefore();
+  const region = { x: 0.6, y: 0.1, w: 0.2, h: 0.1 };
+  expect(landed(before({ quote: undefined, box: region, rects: [region] }), pdf).box).toEqual(region);
+});
+
+it('keeps the box when the position is no longer that of the passage', async () => {
+  const { pdf, before, old } = await madeBefore();
+  expect(landed(before({ quote: 'nowhere to be found', position: { start: 0, end: 5 } }), pdf).box).toEqual(old);
+});
+
+it('measures again only under the first box model, and only when the words of the page are the same', async () => {
+  const { pdf, before, old } = await madeBefore();
+  const lost = before({ quote: 'nowhere to be found' });
+  const from = (source: object) => landed({ ...lost, source: { ...lost.source, ...source } }, pdf).box;
+  expect(from({})).not.toEqual(old);
+  expect(from({ boxModel: undefined })).toEqual(old);
+  expect(from({ boxModel: 'helvetica-estimate/2' })).toEqual(old);
+  expect(from({ textModel: 'some-other/2' })).toEqual(old);
+  expect(from({ pages: [{ ...lost.source.pages![0]!, textHash: 'other' }] })).toEqual(old);
+});
+
+it.each([['junk'], [{ length: 2 }], [[null]], [[]]])('anchors a target whose rects are %j', async (rects) => {
+  const { pdf, set, before } = await madeBefore();
+  expect(landed(before({ rects }), pdf)).toEqual(set.annotations[0]!.targets[0]);
 });
 
 it('measures a plain page as before', async () => {

@@ -5,11 +5,11 @@
  *
  * Plain functions, JSON in and JSON out, so the CLI, an MCP server or a page can call them alike.
  */
-import { resolveTarget, reanchor, round, withoutComputed } from './anchoring';
+import { fold, resolveTarget, reanchor, storedBox, withoutComputed } from './anchoring';
 import { parseDroppingOptional } from './lenient';
 import { BOX_MODEL, boxesOf, TEXT_MODEL, unionBox } from './pdf';
 import type { PdfText, PageText } from './pdf';
-import { AnnotationSet, AnnotationSetInput, SCHEMA_ID, type Annotation, type AnnotationSetInput as SetInput, type Target, type TargetInput } from './schema';
+import { AnnotationSet, AnnotationSetInput, SCHEMA_ID, Target, type Annotation, type AnnotationSetInput as SetInput, type TargetInput } from './schema';
 
 export interface Problem {
   annotation: string;
@@ -49,22 +49,29 @@ export function pageInfo(pdf: PdfText) {
 }
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
+/** The box model that missed how a page is turned, cropped or scaled. */
+const UNTURNED_BOX_MODEL = 'helvetica-estimate/1';
+const Computed = Target.pick({ rects: true, unique: true });
+
 /**
- * A target of a set made under another box model, with the `box` that model gave its passage measured
- * again: it can still settle a repeat, and may not be read as a place on the page as shown. A box
- * written since (it is no longer that of the `rects`) stays, and so does one whose page's text changed.
+ * A target of a set made under the first box model, with the box that model gave its passage measured
+ * again, since it can settle a repeat. Only a box known to be computed is touched: the target still has
+ * a quote, the page its text, the position its passage (`unique` holds it), and the box is that of the
+ * `rects`. Any other may be somebody's, and stays as written.
  */
 function remeasured(t: TargetInput, { source }: SetInput, pages: PageText[]): TargetInput {
-  if (!source.boxModel || source.boxModel === BOX_MODEL || source.textModel !== TEXT_MODEL) return t;
-  const { box, position, rects } = t as TargetInput & Pick<Target, 'rects'>;
+  if (source.boxModel !== UNTURNED_BOX_MODEL || source.textModel !== TEXT_MODEL) return t;
+  const { quote, box, position } = t;
+  const { rects, unique } = Computed.safeParse(t).data ?? {};
   const page = pages.find((p) => p.n === t.page);
   const known = source.pages?.find((p) => p.n === t.page)?.textHash;
-  if (!box || !position || !page || known !== textHash(page.text)) return t;
-  const stored = unionBox(rects ?? []);
+  if (!quote || !box || !position || !rects || !page || known !== textHash(page.text)) return t;
+  if (!unique?.includes(fold(page.text.slice(position.start, position.end)).text)) return t;
+  const stored = unionBox(rects);
   // each number was rounded on its own
   if (!stored || (['x', 'y', 'w', 'h'] as const).some((k) => Math.abs(box[k] - stored[k]) > 3e-4)) return t;
   const now = unionBox(boxesOf(page, position.start, Math.min(position.end, page.text.length)));
-  return now ? { ...t, box: round(now) } : t;
+  return now ? { ...t, box: storedBox(now) } : t;
 }
 
 /**
