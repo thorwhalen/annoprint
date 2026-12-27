@@ -22,7 +22,7 @@ it('keeps each target on its page through Markdown', () => {
 
 it('reads a page written by hand in the Anchor line, over the Page line, over the default', () => {
   const pages = (anchor: string, more = '') => fromMarkdown(`### B1 — t\n${more}**Anchor:** ${anchor}`, { page: 9 })[0]!.targets;
-  expect(pages('Page 3: Steps list, "**x**".')).toEqual([{ page: 3, quote: 'x', near: 'Steps list' }]);
+  expect(pages('Page 3, Steps list, "**x**".')).toEqual([{ page: 3, quote: 'x', near: 'Steps list' }]);
   expect(pages('p. 4 "x y"')).toEqual([{ page: 4, quote: 'x y' }]);
   expect(pages('page 2, "**a** then"; and "**b**"').map((t) => t.page)).toEqual([2, 2]);
   expect(pages('page 2, "**a**"', '**Page:** 7\n')[0]!.page).toBe(2);
@@ -30,7 +30,25 @@ it('reads a page written by hand in the Anchor line, over the Page line, over th
   // words that only mention a page, or are printed on it, name none
   expect(pages('the box under Page 2, "**a**"')[0]!.page).toBe(9);
   expect(pages('"see it; page 2, **a** below"')[0]!.page).toBe(9);
+  expect(pages('Page 2: Overview, "**a**"')[0]).toEqual({ page: 9, quote: 'a', near: 'Page 2: Overview' });
   expect(pages('page 0, "**a**"')[0]!.page).toBe(9);
+});
+
+it('never takes the page from printed words', () => {
+  const targets = [
+    { page: 1, quote: quote('goal'), unique: 'see (a); page 3, goal' },
+    { page: 2, quote: quote('goal'), unique: 'the \u201cx\u201d; page 7 "goal' },
+    { page: 4, quote: quote('(a); page 5, b') },
+    { page: 6, quote: quote('last') },
+  ];
+  expect(back({ id: 'A1', status: 'confirmed', targets })[0]!.targets).toEqual(targets.map((t) => ({ page: t.page, quote: t.quote.exact })));
+});
+
+it('reads an Anchor line that holds a page and nothing else, and writes a set with no status', () => {
+  expect(fromMarkdown('### B2 — \n**Anchor:** page 1,')[0]!.targets[0]!.quote).toBeTruthy();
+  const set = setOf({ id: 'A1', targets: [{ page: 1, quote: quote('x') }] });
+  const bare = { ...set, annotations: set.annotations.map(({ status: _status, ...a }) => a) } as unknown as AnnotationSet;
+  expect(toMarkdown(bare)).not.toContain('Status');
 });
 
 it('keeps the status through Markdown, whatever the commentary says', () => {
@@ -47,6 +65,9 @@ it('takes a Status line for the status only when it names one, and keeps it as t
   expect(read('**Status:** Draft')).toMatchObject({ status: 'draft' });
   expect(read('**Status:** to confirm\n**Commentary:** c')).toMatchObject({ status: 'to-confirm', commentary: 'c' });
   expect(read('**Status:** draft\nand a line after')).toMatchObject({ status: 'draft', commentary: 'and a line after' });
+  const inText = read('**Commentary:** The table says:\n**Status:** draft\n**Reply (by Sam; at 2026-12-01):** it says\n**Status:** draft\nand more\n**Questions:**\n- one?\n**Status:** draft\n- two?');
+  expect(inText).toMatchObject({ status: 'confirmed', commentary: 'The table says:\n**Status:** draft', replies: [{ text: 'it says\n**Status:** draft\nand more' }] });
+  expect(inText.questions).toContain('two?');
   expect(read('**Commentary:** c\n**Status:** waiting for Sam')).toMatchObject({ status: 'confirmed', commentary: 'c\n**Status:** waiting for Sam' });
   const commentary = 'c\n**Status:** draft';
   expect(back({ id: 'A1', status: 'confirmed', targets: [{ page: 1, quote: quote('x') }], commentary })[0]).toMatchObject({ status: 'confirmed', commentary });
@@ -73,7 +94,7 @@ it('exports every field of a set to W3C JSON-LD, under an annoprint: key where t
   });
   const w = toW3C(set) as any;
   const [a, reply] = w.first.items;
-  expect(a).toMatchObject({ 'annoprint:agentNote': 'found on page 4', 'annoprint:see': ['A2'], 'annoprint:followup': 'ask Sam', 'annoprint:category': 'q', 'annoprint:shape': 'k' });
+  expect(a).toMatchObject({ 'annoprint:agentNote': 'found on page 4', 'annoprint:see': ['A2'], 'annoprint:followup': 'ask Sam', 'annoprint:category': 'q', 'annoprint:shape-id': 'k' });
   expect(a.target[0]).toMatchObject({ 'annoprint:role': 'from', 'annoprint:note': 'the box, not the line', 'annoprint:unique': 'an x here', 'annoprint:rects': [box] });
   expect(a.target[1]).toMatchObject({ 'annoprint:role': 'to', 'annoprint:near': 'Review', 'annoprint:position': { start: 3, end: 4 } });
   const ocr = a.body.find((b: any) => b.purpose === 'annoprint:transcribing');

@@ -31,8 +31,8 @@ function selector(sourceId: string, t: Target) {
   return {
     source: sourceId,
     selector: refinements.length === 1 ? { ...page, refinedBy: refinements[0] } : refinements.length ? { ...page, refinedBy: refinements } : page,
-    ...(t.quote?.occurrence ? { 'annoprint:occurrence': t.quote.occurrence } : {}),
     ...rest(t, ['page', 'quote', ...(t.quote ? ['position'] : [])]),
+    ...(t.quote?.occurrence ? { 'annoprint:occurrence': t.quote.occurrence } : {}),
   };
 }
 
@@ -51,7 +51,7 @@ function toW3CAnnotation(set: AnnotationSet, a: Annotation) {
     body.push({ type: 'TextualBody', purpose: 'tagging', value: key?.label ?? a.shape, ...(key ? { 'annoprint:shape': key.shape } : { 'annoprint:shape-id': a.shape }) });
   }
   if (a.ocr) body.push({ type: 'TextualBody', purpose: 'annoprint:transcribing', value: a.ocr.text ?? a.ocr.raw, ...rest(a.ocr, ['text']) });
-  for (const r of a.related ?? []) body.push({ type: 'SpecificResource', purpose: 'linking', source: r.url ?? r.doc ?? r.label, ...(r.selector ? { selector: r.selector } : {}), ...rest(r, ['url', 'selector', ...(r.url ? [] : ['doc'])]) });
+  for (const r of a.related ?? []) body.push({ type: 'SpecificResource', purpose: 'linking', source: r.url ?? r.doc ?? r.label, ...(r.selector ? { selector: r.selector } : {}), ...rest(r, ['url', 'selector', ...(r.url === undefined ? ['doc'] : [])]) });
   const motivation = a.questions?.length ? 'questioning' : a.commentary || a.ocr ? 'commenting' : (MOTIVATION[a.mark] ?? 'commenting');
   return {
     id: `${sourceId}#annotation-${encodeURIComponent(a.id)}`,
@@ -59,7 +59,8 @@ function toW3CAnnotation(set: AnnotationSet, a: Annotation) {
     motivation,
     body: body.length === 1 ? body[0] : body,
     target: a.targets.length === 1 ? selector(sourceId, a.targets[0]!) : a.targets.map((t) => selector(sourceId, t)),
-    ...rest(a, ['title', 'commentary', 'questions', 'ocr', 'related', 'targets', 'replies']),
+    ...(a.shape ? { 'annoprint:shape-id': a.shape } : {}),
+    ...rest(a, ['title', 'commentary', 'questions', 'shape', 'ocr', 'related', 'targets', 'replies']),
   };
 }
 

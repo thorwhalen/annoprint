@@ -15,8 +15,9 @@
  * Reading: the heading gives the id and the title; in the Anchor line, each bold span is a
  * quote of printed text (a target); inside a quoted passage the rest of the passage is that quote's
  * context, and the words before the passage are a `near` hint. `page N,` opening the line, or after
- * the `;` that ends a target, is the page of what follows (else the `**Page:**` line's, else the default). The status is the
- * `**Status:**` line's; without one it is to-confirm when the commentary says "to confirm", else confirmed. The
+ * the `;` that ends a target, is the page of what follows (else the `**Page:**` line's, else the
+ * default). The status is that of a `**Status:**` line before the commentary, questions and replies;
+ * without one it is to-confirm when the commentary says "to confirm", else confirmed. The
  * OCR line's quoted strings are the raw reading; Commentary runs to the next field, heading or
  * `---`. Anything else in a section is added to the commentary rather than dropped.
  * A line of commentary that is meant as text but is shaped like structure (a heading, a field, a
@@ -107,7 +108,7 @@ const markFromWords = (anchor: string): AnnotationInput['mark'] => MARK_WORDS.fi
 const QUOTED = /["“]([^"”]*)["”]/g;
 // `page 3,` where `toMarkdown` writes it: opening the line, or after the `;` that follows a target. Elsewhere
 // ("the box under Page 2") the words are printed text, or a description.
-const PAGE_OF_TARGET = /(?:^|["”*)]\s*;)\s*(?:page|p\.)\s*([1-9]\d*)\s*(?:[,:]|(?=["“*]))/gi;
+const PAGE_OF_TARGET = /(?:^|["”*)]\s*;)\s*(?:page|p\.)\s*([1-9]\d*)\s*(?:,|(?=["“*]))/gi;
 const plain = (s: string) => s.replace(/\*\*/g, '');
 const trimDots = (s: string) => s.replace(/^\s*(…|\.\.\.)/, '').replace(/(…|\.\.\.)\s*$/, '');
 
@@ -119,16 +120,17 @@ const trimDots = (s: string) => s.replace(/^\s*(…|\.\.\.)/, '').replace(/(…|
  * the quote.
  */
 function anchorTargets(anchor: string, defaultPage: number, fallback: string): TargetInput[] {
-  const stated = [...anchor.matchAll(PAGE_OF_TARGET)].map((m) => ({ end: m.index! + m[0].length, page: Number(m[1]) }));
+  const bolds = [...anchor.matchAll(/\*\*(.+?)\*\*/g)];
+  const inBold = (at: number) => bolds.some((b) => b.index! < at && at < b.index! + b[0].length - 2);
+  const stated = [...anchor.matchAll(PAGE_OF_TARGET)].filter((m) => !inBold(m.index!)).map((m) => ({ end: m.index! + m[0].length, page: Number(m[1]) }));
   const statedAt = (at: number) => stated.filter((s) => s.end <= at).at(-1);
   const pageAt = (at: number) => statedAt(at)?.page ?? defaultPage;
   const passages = [...anchor.matchAll(QUOTED)].map((m) => ({ start: m.index!, end: m.index! + m[0].length, inner: m[1]! }));
   const nearOf = (upTo: number) =>
     plain(anchor.slice(statedAt(upTo)?.end ?? 0, upTo)).replace(/["“”(]+\s*$/, '').trim().replace(/[,;:.]\s*$/, '').trim();
-  const bolds = [...anchor.matchAll(/\*\*(.+?)\*\*/g)];
   if (!bolds.length) {
     const first = passages.find((q) => q.inner.trim());
-    if (!first) return [{ page: pageAt(anchor.length), quote: unquote(anchor.slice(statedAt(anchor.length)?.end ?? 0)) || fallback }];
+    if (!first) return [{ page: pageAt(anchor.length), quote: unquote(anchor.slice(statedAt(anchor.length)?.end ?? 0)) || fallback || unquote(anchor) }];
     const near = nearOf(first.start);
     return [{ page: pageAt(first.start), quote: trimDots(first.inner).trim(), ...(near ? { near } : {}) }];
   }
@@ -206,7 +208,10 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
     }
     const reply = REPLY.exec(line);
     const head = reply ? replyHeader(reply[1]!) : undefined;
-    const m = FIELD.exec(line);
+    const field = FIELD.exec(line);
+    // A Status line comes before the free text: in a commentary, a question or an answer it is somebody's words.
+    const inText = !!(cur.fields.commentary || cur.fields.questions || cur.fields.question || cur.replies.length);
+    const m = field && inText && /^status$/i.test(field[1]!) ? null : field;
     if (head) {
       const inline = reply![2]!;
       cur.reply = cur.replies.push({ head, lines: inline ? [inline] : [], quoted: !inline }) - 1;
@@ -243,14 +248,15 @@ export function toMarkdown(set: AnnotationSet): string {
           const u = t.unique ?? t.quote.exact;
           const at = u.indexOf(t.quote.exact);
           const shown = at >= 0 ? `${u.slice(0, at)}**${t.quote.exact}**${u.slice(at + t.quote.exact.length)}` : `**${t.quote.exact}**`;
-          return `page ${t.page}, "${shown}"`;
+          // Printed words that would read as the page of another target: the quote alone.
+          return `page ${t.page}, "${`"${shown}"`.search(PAGE_OF_TARGET) < 0 ? shown : `**${t.quote.exact}**`}"`;
         })
         .join('; ');
       const lines = [`### ${a.id} — ${oneLine(a.title ?? a.ocr?.text ?? a.ocr?.raw ?? '')}`.trimEnd(), oneLine(`**Anchor:** ${anchors}.`)];
       if (a.ocr) lines.push(oneLine(`**OCR:** "${escapeQuoted(a.ocr.text ?? a.ocr.raw)}"${a.ocr.text && a.ocr.text !== a.ocr.raw ? ` (first read as "${escapeQuoted(a.ocr.raw)}")` : ''}`));
       if (a.mark !== 'other') lines.push(`**Mark:** ${a.mark}`);
       if (a.category) lines.push(`**Category:** ${oneLine(a.category)}`);
-      if (a.status !== impliedStatus(a.commentary)) lines.push(`**Status:** ${a.status}`);
+      if (a.status && a.status !== impliedStatus(a.commentary)) lines.push(`**Status:** ${a.status}`);
       if (a.commentary) lines.push(`**Commentary:** ${escapeText(a.commentary)}`);
       for (const r of a.replies ?? []) {
         const head = `by ${escapeValue(r.by)}; at ${escapeValue(r.at)}${r.ref ? `; ref ${escapeValue(r.ref)}` : ''}`;

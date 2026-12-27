@@ -44,13 +44,13 @@ Write them into a draft set (`examples/weekly-plan.draft.json` in the package is
 
 ### A box from the photo
 
-`annoprint/register` (a library entry, not a command) fits the photo onto the rendered page, so the mark's box in the photo becomes its box on the page. It needs `npm install @techstark/opencv-js`, the photo and the page as pixels (`{data, width, height}`, the page rendered at about 150 dpi; decoding and rendering are yours to do):
+`annoprint/register` (a library entry, not a command; until annoprint is on npm, run the script inside the checkout) fits the photo onto the rendered page, so the mark's box in the photo becomes its box on the page. It needs `npm install @techstark/opencv-js`, the photo and the page as pixels (`{data, width, height}`, the page rendered at about 150 dpi; decoding and rendering are yours to do):
 
 ```js
 import { registerPhoto, photoBoxToPage } from 'annoprint/register';
 const r = await registerPhoto(photo, page);
-if (r.ok) box = photoBoxToPage(r.homography, { x, y, w, h }, page); // x, y, w, h: the mark in the photo, in pixels
-else console.log(r.reason);                                        // another page or version, a curled page, blur
+if (r.ok) console.log(photoBoxToPage(r.homography, { x, y, w, h }, page)); // x, y, w, h: the mark in the photo, in pixels
+else console.log(r.reason);                                               // another page or version, a curled page, blur
 ```
 
 When it refuses the photo, or you cannot run it, estimate the box from the photo and let quotes plus `near` carry the anchoring. `inkMask` (same entry) says which pixels of the page a coloured pen marked, not a black one; its limits are in the README, "Registering a photo".
@@ -96,7 +96,7 @@ annoprint export annotations.json --format w3c                           # W3C W
 
 The replica shows the pages with the marks drawn in ink, numbered in the margin, and the list beside (a bottom sheet on a phone); `#A7` opens one annotation; layers and categories toggle in its Layers sheet. For a long set, the set's `frontMatter` (`text`, and `groups` of `{title, text, ids}`, or `plain` in place of `text` for text shown as written, not as Markdown) puts an introduction and "review these first" lists above the pages, and `labels` renames the "Agent's note" and "Questions" headings. Publish it where the person reads, privately, and give the link.
 
-Already have annotations written by hand in the `### A1 — title` / `**Anchor:**` (bold = the printed words) / `**OCR:**` / `**Commentary:**` shape (`page 3,` opening the Anchor line gives the page, a `**Status:**` line one of `draft`, `to-confirm`, `confirmed`; someone else's answer is `**Reply (by <name>; at <date>):**` followed by `> ` lines, never part of the commentary)? `annoprint import notes.md --pdf source.pdf --title "<doc>" --out annotations.json` turns them into a set in one step.
+Already have annotations written by hand in the `### A1 — title` / `**Anchor:**` (bold = the printed words) / `**OCR:**` / `**Commentary:**` shape (`page 3,` opening the Anchor line gives the page, a `**Status:**` line before the commentary one of `draft`, `to-confirm`, `confirmed`; someone else's answer is `**Reply (by <name>; at <date>):**` followed by `> ` lines, never part of the commentary)? `annoprint import notes.md --pdf source.pdf --title "<doc>" --out annotations.json` turns them into a set in one step.
 
 ## Not yet in annoprint
 
