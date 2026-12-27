@@ -75,7 +75,7 @@ async function renderPages() {
     host.append(el);
     frames.push({ el, canvas: el.querySelector('canvas')!, page });
     const tc = await page.getTextContent();
-    pageTexts.set(n, pageFromItems(n, vp.width, vp.height, tc.items as never));
+    pageTexts.set(n, pageFromItems(n, vp.width, vp.height, tc.items as never, { transform: vp.transform }));
   }
   drawMarks();
   const paint = async () => {

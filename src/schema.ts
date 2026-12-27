@@ -136,7 +136,7 @@ export const Source = z.looseObject({
   fingerprint: z.string().optional().describe('The PDF\'s /ID.'),
   pages: z.array(PageInfo).optional(),
   textModel: z.string().optional().describe('How page text and offsets were produced (e.g. pdfjs-runs/1): positions are only comparable under the same model.'),
-  boxModel: z.string().optional().describe('How the stored `box` and `rects` were measured (e.g. helvetica-estimate/1). They are a cache: a viewer recomputes them from `position` when it can.'),
+  boxModel: z.string().optional().describe('How the stored `box` and `rects` were measured (e.g. helvetica-estimate/2). They are a cache: a viewer recomputes them from `position` when it can.'),
 });
 
 export const Capture = z.looseObject({
