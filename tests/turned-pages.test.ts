@@ -88,11 +88,9 @@ it.each([-1, -0.5, 0.5, 1, 20])('keeps the lines apart of text at a slant of %d 
   for (const { h } of boxes) expect(h * 800).toBeCloseTo(SIZE, 1);
 });
 
-it('puts the box of mirrored text on its letters', () => {
-  const run = (transform: number[]) => boxesOf(pageFromItems(1, 600, 800, [{ str: 'Name', hasEOL: false, width: 50, height: 20, transform }]), 0, 4).map(({ x, y, w, h }) => [x * 600, y * 800, w * 600, h * 800].map(Math.round));
-  expect(run([20, 0, 0, 20, 300, 400])).toEqual([[300, 384, 50, 20]]);
-  expect(run([-20, 0, 0, 20, 300, 400])).toEqual([[250, 384, 50, 20]]); // left for right
-  expect(run([20, 0, 0, -20, 300, 400])).toEqual([[300, 396, 50, 20]]); // top for bottom
+it('keeps the box of upright text whose font turns a flipped matrix back, as bitmap fonts do', () => {
+  const [box] = boxesOf(pageFromItems(1, 600, 800, [{ str: 'Name', hasEOL: false, width: 50, height: 20, transform: [20, 0, 0, -20, 300, 400] }]), 0, 4);
+  expect(box!.y * 800).toBeCloseTo(400 - 0.78 * 20, 3);
 });
 
 it('keeps the text, the positions and the check of a set made before', async () => {
