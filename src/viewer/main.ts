@@ -286,6 +286,16 @@ function renderList() {
     : '<li class="empty">No annotations match the layers chosen.</li>';
   for (const b of document.querySelectorAll<HTMLButtonElement>('#list .row')) b.addEventListener('click', () => open(b.dataset.id!, { toggle: true }));
   mark();
+  // The rows are new, so the open note is written into its row again (a phone shows it in the sheet, left as it is).
+  if (selected && WIDE.matches) fillRow(byId.get(selected)!);
+}
+
+/** Write an annotation's note into its row of the list; the row, when the layers show it. */
+function fillRow(a: Annotation): HTMLElement | null {
+  const row = document.querySelector<HTMLElement>(`#list .row[data-id="${CSS.escape(a.id)}"]`);
+  if (row) (row.nextElementSibling as HTMLElement).innerHTML = detailHtml(a);
+  wireDetail();
+  return row;
 }
 
 function detailHtml(a: Annotation): string {
@@ -342,15 +352,13 @@ function route() {
   const a = selected ? byId.get(selected) : undefined;
   if (!a) return closeSheet();
   if (WIDE.matches) {
-    const row = document.querySelector<HTMLElement>(`#list .row[data-id="${CSS.escape(a.id)}"]`);
-    row?.nextElementSibling && ((row.nextElementSibling as HTMLElement).innerHTML = detailHtml(a));
-    row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    fillRow(a)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   } else {
     $('#sheet-title').innerHTML = `<span class="chip" style="--c:${colorOf(a)}">${glyphHtml(glyphOf(a))}${esc(a.id)}</span> ${esc(label(a))}${a.status === 'to-confirm' ? ' <span class="badge">to confirm</span>' : ''}`;
     $('#sheet-body').innerHTML = detailHtml(a);
     openSheet('#sheet');
+    wireDetail();
   }
-  wireDetail();
   const hl = document.querySelector<HTMLElement>(`.hl[data-id="${CSS.escape(a.id)}"]`);
   if (hl) {
     const r = hl.getBoundingClientRect();
