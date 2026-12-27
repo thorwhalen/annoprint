@@ -9,17 +9,20 @@
  * text, or by a Media Fragments `xywh=percent:` region when the mark is on no text. Bodies are
  * TextualBody items with a `purpose`: the title describes, the commentary comments, each
  * question questions, the category tags, the raw reading is kept as a transcription. Fields
- * the model has no term for are kept under `annoprint:` keys so nothing is lost. Replies follow
- * the annotation they answer, as annotations with motivation `replying`.
+ * the model has no term for, and keys the schema does not know, are kept under `annoprint:` keys so
+ * nothing is lost. Replies follow the annotation they answer, as annotations with motivation `replying`.
  */
 import type { Annotation, AnnotationSet, Target } from './schema';
+
+/** Every field of `o` that the export has not said in the model's own terms, as `annoprint:<field>`. */
+const rest = (o: object, said: string[]) => Object.fromEntries(Object.entries(o).filter(([k, v]) => v !== undefined && !said.includes(k)).map(([k, v]) => [`annoprint:${k}`, v]));
 
 const pct = (v: number) => Math.round(v * 10000) / 100;
 
 function selector(sourceId: string, t: Target) {
   const refinements: object[] = [];
   if (t.quote) {
-    refinements.push({ type: 'TextQuoteSelector', exact: t.quote.exact, ...(t.quote.prefix ? { prefix: t.quote.prefix } : {}), ...(t.quote.suffix ? { suffix: t.quote.suffix } : {}) });
+    refinements.push({ type: 'TextQuoteSelector', exact: t.quote.exact, ...(t.quote.prefix ? { prefix: t.quote.prefix } : {}), ...(t.quote.suffix ? { suffix: t.quote.suffix } : {}), ...rest(t.quote, ['exact', 'prefix', 'suffix', 'occurrence']) });
     if (t.position) refinements.push({ type: 'TextPositionSelector', start: t.position.start, end: t.position.end });
   } else if (t.box) {
     refinements.push({ type: 'FragmentSelector', conformsTo: 'http://www.w3.org/TR/media-frags/', value: `xywh=percent:${pct(t.box.x)},${pct(t.box.y)},${pct(t.box.w)},${pct(t.box.h)}` });
@@ -29,7 +32,7 @@ function selector(sourceId: string, t: Target) {
     source: sourceId,
     selector: refinements.length === 1 ? { ...page, refinedBy: refinements[0] } : refinements.length ? { ...page, refinedBy: refinements } : page,
     ...(t.quote?.occurrence ? { 'annoprint:occurrence': t.quote.occurrence } : {}),
-    ...(t.box ? { 'annoprint:box': t.box } : {}),
+    ...rest(t, ['page', 'quote', ...(t.quote ? ['position'] : [])]),
   };
 }
 
@@ -47,8 +50,8 @@ function toW3CAnnotation(set: AnnotationSet, a: Annotation) {
     const key = set.shapes?.find((k) => k.id === a.shape);
     body.push({ type: 'TextualBody', purpose: 'tagging', value: key?.label ?? a.shape, ...(key ? { 'annoprint:shape': key.shape } : { 'annoprint:shape-id': a.shape }) });
   }
-  if (a.ocr) body.push({ type: 'TextualBody', purpose: 'annoprint:transcribing', value: a.ocr.text ?? a.ocr.raw, 'annoprint:raw': a.ocr.raw, ...(a.ocr.confidence ? { 'annoprint:confidence': a.ocr.confidence } : {}) });
-  for (const r of a.related ?? []) body.push({ type: 'SpecificResource', purpose: 'linking', source: r.url ?? r.doc ?? r.label, ...(r.selector ? { selector: r.selector } : {}), 'annoprint:label': r.label });
+  if (a.ocr) body.push({ type: 'TextualBody', purpose: 'annoprint:transcribing', value: a.ocr.text ?? a.ocr.raw, ...rest(a.ocr, ['text']) });
+  for (const r of a.related ?? []) body.push({ type: 'SpecificResource', purpose: 'linking', source: r.url ?? r.doc ?? r.label, ...(r.selector ? { selector: r.selector } : {}), ...rest(r, ['url', 'selector', ...(r.url ? [] : ['doc'])]) });
   const motivation = a.questions?.length ? 'questioning' : a.commentary || a.ocr ? 'commenting' : (MOTIVATION[a.mark] ?? 'commenting');
   return {
     id: `${sourceId}#annotation-${encodeURIComponent(a.id)}`,
@@ -56,10 +59,7 @@ function toW3CAnnotation(set: AnnotationSet, a: Annotation) {
     motivation,
     body: body.length === 1 ? body[0] : body,
     target: a.targets.length === 1 ? selector(sourceId, a.targets[0]!) : a.targets.map((t) => selector(sourceId, t)),
-    'annoprint:id': a.id,
-    'annoprint:mark': a.mark,
-    'annoprint:status': a.status,
-    ...(a.order !== undefined ? { 'annoprint:order': a.order } : {}),
+    ...rest(a, ['title', 'commentary', 'questions', 'ocr', 'related', 'targets', 'replies']),
   };
 }
 
@@ -75,7 +75,7 @@ function toW3CReplies(a: Annotation, parentId: string) {
     ...(/^\d{4}-\d\d-\d\dT/.test(r.at) ? { created: r.at } : { 'annoprint:at': r.at }),
     body: { type: 'TextualBody', value: r.text, format: 'text/markdown' },
     target: parentId,
-    ...(r.ref ? { 'annoprint:ref': r.ref } : {}),
+    ...rest(r, ['by', 'at', 'text']),
   }));
 }
 
@@ -97,6 +97,7 @@ export function toW3C(set: AnnotationSet) {
       partOf: `urn:annoprint:${set.id}`,
       items,
     },
+    ...rest(set, ['id', 'title', 'source', 'annotations']),
     'annoprint:source': { ...set.source, id: sourceId },
   };
 }

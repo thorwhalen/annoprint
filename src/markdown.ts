@@ -5,15 +5,18 @@
  * or a document, one comment per annotation if they like.
  *
  *     ### A2 — "Pick three goals": why three?
- *     **Anchor:** Steps list, "**Pick three goals**; say why each matters".
+ *     **Anchor:** page 2, Steps list, "**Pick three goals**; say why each matters".
  *     **OCR:** "why 3?"
+ *     **Status:** to-confirm
  *     **Commentary:** Free text, several lines and bullets allowed.
  *     **Reply (by Sam; at 2026-12-01):**
  *     > An answer from someone else, quoted so nothing in it is read as part of the annotation.
  *
  * Reading: the heading gives the id and the title; in the Anchor line, each bold span is a
  * quote of printed text (a target); inside a quoted passage the rest of the passage is that quote's
- * context, and the words before the passage are a `near` hint; the
+ * context, and the words before the passage are a `near` hint. `page N,` opening the line, or after
+ * the `;` that ends a target, is the page of what follows (else the `**Page:**` line's, else the default). The status is the
+ * `**Status:**` line's; without one it is to-confirm when the commentary says "to confirm", else confirmed. The
  * OCR line's quoted strings are the raw reading; Commentary runs to the next field, heading or
  * `---`. Anything else in a section is added to the commentary rather than dropped.
  * A line of commentary that is meant as text but is shaped like structure (a heading, a field, a
@@ -49,7 +52,9 @@ const QUOTED_READING = /["“]((?:\\.|[^"”\\])+)["”]/g;
 const FIRST_READ = /\(first read as ["“]((?:\\.|[^"”\\])+)["”]\)[\s.,;]*$/;
 const escapeQuoted = (s: string) => s.replace(/[\\"“”]/g, '\\$&');
 const unescapeQuoted = (s: string) => s.replace(/\\(["“”\\])/g, '$1');
-const FIELD = /^\*\*(Anchor|OCR|Commentary|Title|Mark|Page|Category|Questions?)\s*:\*\*\s*(.*)$/i;
+const FIELD = /^\*\*(Anchor|OCR|Commentary|Title|Mark|Page|Category|Questions?|Status(?=\s*:\*\*\s*(?:draft|to[- ]confirm|confirmed)\s*$))\s*:\*\*\s*(.*)$/i;
+/** The status of a section that has no Status line. */
+const impliedStatus = (commentary = ''): AnnotationInput['status'] => (/to confirm/i.test(commentary) ? 'to-confirm' : 'confirmed');
 
 // The header's values escape `\`, `;` and `)`, so a name or a URL can hold them.
 const REPLY = /^\*\*Reply\s*\(((?:\\.|[^\\)])*)\)\s*:\*\*\s*(.*)$/i;
@@ -100,6 +105,9 @@ const MARK_WORDS: [RegExp, AnnotationInput['mark']][] = [
 const markFromWords = (anchor: string): AnnotationInput['mark'] => MARK_WORDS.find(([re]) => re.test(anchor))?.[1] ?? 'other';
 
 const QUOTED = /["“]([^"”]*)["”]/g;
+// `page 3,` where `toMarkdown` writes it: opening the line, or after the `;` that follows a target. Elsewhere
+// ("the box under Page 2") the words are printed text, or a description.
+const PAGE_OF_TARGET = /(?:^|["”*)]\s*;)\s*(?:page|p\.)\s*([1-9]\d*)\s*(?:[,:]|(?=["“*]))/gi;
 const plain = (s: string) => s.replace(/\*\*/g, '');
 const trimDots = (s: string) => s.replace(/^\s*(…|\.\.\.)/, '').replace(/(…|\.\.\.)\s*$/, '');
 
@@ -110,20 +118,24 @@ const trimDots = (s: string) => s.replace(/^\s*(…|\.\.\.)/, '').replace(/(…|
  * before the opening quote are the `near` hint. With no bold at all, the first quoted passage is
  * the quote.
  */
-function anchorTargets(anchor: string, page: number, fallback: string): TargetInput[] {
+function anchorTargets(anchor: string, defaultPage: number, fallback: string): TargetInput[] {
+  const stated = [...anchor.matchAll(PAGE_OF_TARGET)].map((m) => ({ end: m.index! + m[0].length, page: Number(m[1]) }));
+  const statedAt = (at: number) => stated.filter((s) => s.end <= at).at(-1);
+  const pageAt = (at: number) => statedAt(at)?.page ?? defaultPage;
   const passages = [...anchor.matchAll(QUOTED)].map((m) => ({ start: m.index!, end: m.index! + m[0].length, inner: m[1]! }));
   const nearOf = (upTo: number) =>
-    plain(anchor.slice(0, upTo)).replace(/["“”(]+\s*$/, '').trim().replace(/[,;:.]\s*$/, '').trim();
+    plain(anchor.slice(statedAt(upTo)?.end ?? 0, upTo)).replace(/["“”(]+\s*$/, '').trim().replace(/[,;:.]\s*$/, '').trim();
   const bolds = [...anchor.matchAll(/\*\*(.+?)\*\*/g)];
   if (!bolds.length) {
     const first = passages.find((q) => q.inner.trim());
-    if (!first) return [{ page, quote: unquote(anchor) || fallback }];
+    if (!first) return [{ page: pageAt(anchor.length), quote: unquote(anchor.slice(statedAt(anchor.length)?.end ?? 0)) || fallback }];
     const near = nearOf(first.start);
-    return [{ page, quote: trimDots(first.inner).trim(), ...(near ? { near } : {}) }];
+    return [{ page: pageAt(first.start), quote: trimDots(first.inner).trim(), ...(near ? { near } : {}) }];
   }
   return bolds.map((b, i) => {
     const exact = b[1]!.trim();
     const at = b.index!;
+    const page = pageAt(at);
     const inside = passages.find((q) => q.start < at && at < q.end);
     const nearText = nearOf(inside ? inside.start : at);
     const near = i === 0 && nearText ? { near: nearText } : {};
@@ -157,6 +169,7 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
     const questions = (f.questions ?? f.question ?? []).join('\n').split('\n').map((s) => s.replace(/^[-*]\s*/, '').trim()).filter(Boolean);
     const mark = (f.mark ?? [])[0]?.trim();
     const category = (f.category ?? [])[0]?.trim();
+    const status = (f.status ?? [])[0]?.trim();
     const replies = cur.replies.map(({ head, lines }) => ({ ...head, text: lines.join('\n').replace(/^\n+|\s+$/g, '') })).filter((r) => r.text);
     out.push({
       id: cur.id,
@@ -168,7 +181,7 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
       ...(replies.length ? { replies } : {}),
       ...(category ? { category } : {}),
       mark: (mark as AnnotationInput['mark']) ?? markFromWords(anchor),
-      status: /to confirm/i.test(commentary) ? 'to-confirm' : 'confirmed',
+      status: status ? (status.toLowerCase().replace(' ', '-') as AnnotationInput['status']) : impliedStatus(commentary),
     } as AnnotationInput);
     cur = undefined;
   };
@@ -202,6 +215,7 @@ export function fromMarkdown(md: string, { page = 1 }: { page?: number } = {}): 
       cur.reply = undefined;
       cur.field = m[1]!.toLowerCase();
       (cur.fields[cur.field] ??= []).push(m[2]!);
+      if (cur.field === 'status') cur.field = '_rest'; // one word: a line after it is not its continuation
     } else if (open && !open.quoted) {
       open.lines.push(unescapeLine(line));
     } else if (line.trim() || cur.fields[cur.field]) {
@@ -236,6 +250,7 @@ export function toMarkdown(set: AnnotationSet): string {
       if (a.ocr) lines.push(oneLine(`**OCR:** "${escapeQuoted(a.ocr.text ?? a.ocr.raw)}"${a.ocr.text && a.ocr.text !== a.ocr.raw ? ` (first read as "${escapeQuoted(a.ocr.raw)}")` : ''}`));
       if (a.mark !== 'other') lines.push(`**Mark:** ${a.mark}`);
       if (a.category) lines.push(`**Category:** ${oneLine(a.category)}`);
+      if (a.status !== impliedStatus(a.commentary)) lines.push(`**Status:** ${a.status}`);
       if (a.commentary) lines.push(`**Commentary:** ${escapeText(a.commentary)}`);
       for (const r of a.replies ?? []) {
         const head = `by ${escapeValue(r.by)}; at ${escapeValue(r.at)}${r.ref ? `; ref ${escapeValue(r.ref)}` : ''}`;

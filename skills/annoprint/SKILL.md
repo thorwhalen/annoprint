@@ -28,7 +28,7 @@ Look at the photo at full resolution, in crops (split it in four or six overlapp
 - **mark**: `underline`, `circle`, `box`, `highlight`, `bracket`, `strike`, `arrow`, `connector`, `margin-note` (writing with no other mark), `question-mark`, `tick`, `other`.
 - **quote**: the printed words the mark touches, **copied from the page text, not read from the photo** (the photo only tells you which words). For an arrow, two targets with `role: "from"` and `role: "to"`.
 - **near**: printed text just before the marked words (a heading, a box title, the start of the line) when the words occur more than once on the page (`annoprint find source.pdf "<words>"` tells you how many times).
-- **box**: where the mark is, as fractions of the page (x, y from the top left, w, h), when the mark touches no printed text (a note in empty space), or to settle a repeat.
+- **box**: where the mark is, as fractions of the page (x, y from the top left, w, h), when the mark touches no printed text (a note in empty space), or to settle a repeat. Compute it rather than judge it by eye when you can: see "A box from the photo" below.
 - **ocr.raw**: the handwriting exactly as you read it, with `confidence` high / medium / low. It is the record and is never edited.
 
 Write them into a draft set (`examples/weekly-plan.draft.json` in the package is a complete example; `annoprint schema --input` is the JSON Schema):
@@ -41,6 +41,19 @@ Write them into a draft set (`examples/weekly-plan.draft.json` in the package is
     { "id": "A2", "mark": "circle", "targets": [{ "page": 1, "quote": "Why it", "near": "Review" }],
       "ocr": { "raw": "who writes it?", "confidence": "medium" } } ] }
 ```
+
+### A box from the photo
+
+`annoprint/register` (a library entry, not a command) fits the photo onto the rendered page, so the mark's box in the photo becomes its box on the page. It needs `npm install @techstark/opencv-js`, the photo and the page as pixels (`{data, width, height}`, the page rendered at about 150 dpi; decoding and rendering are yours to do):
+
+```js
+import { registerPhoto, photoBoxToPage } from 'annoprint/register';
+const r = await registerPhoto(photo, page);
+if (r.ok) box = photoBoxToPage(r.homography, { x, y, w, h }, page); // x, y, w, h: the mark in the photo, in pixels
+else console.log(r.reason);                                        // another page or version, a curled page, blur
+```
+
+When it refuses the photo, or you cannot run it, estimate the box from the photo and let quotes plus `near` carry the anchoring. `inkMask` (same entry) says which pixels of the page a coloured pen marked, not a black one; its limits are in the README, "Registering a photo".
 
 ## 3. Anchor
 
@@ -83,11 +96,11 @@ annoprint export annotations.json --format w3c                           # W3C W
 
 The replica shows the pages with the marks drawn in ink, numbered in the margin, and the list beside (a bottom sheet on a phone); `#A7` opens one annotation; layers and categories toggle in its Layers sheet. For a long set, the set's `frontMatter` (`text`, and `groups` of `{title, text, ids}`, or `plain` in place of `text` for text shown as written, not as Markdown) puts an introduction and "review these first" lists above the pages, and `labels` renames the "Agent's note" and "Questions" headings. Publish it where the person reads, privately, and give the link.
 
-Already have annotations written by hand in the `### A1 — title` / `**Anchor:**` (bold = the printed words) / `**OCR:**` / `**Commentary:**` shape (someone else's answer is `**Reply (by <name>; at <date>):**` followed by `> ` lines, never part of the commentary)? `annoprint import notes.md --pdf source.pdf --title "<doc>" --out annotations.json` turns them into a set in one step.
+Already have annotations written by hand in the `### A1 — title` / `**Anchor:**` (bold = the printed words) / `**OCR:**` / `**Commentary:**` shape (`page 3,` opening the Anchor line gives the page, a `**Status:**` line one of `draft`, `to-confirm`, `confirmed`; someone else's answer is `**Reply (by <name>; at <date>):**` followed by `> ` lines, never part of the commentary)? `annoprint import notes.md --pdf source.pdf --title "<doc>" --out annotations.json` turns them into a set in one step.
 
 ## Not yet in annoprint
 
-- Registering the photo onto the page (so a mark's position comes from geometry, not your estimate), and separating ink by pen colour: planned; until then boxes are your estimate from the photo, and quotes plus `near` carry the anchoring.
+- Finding a black pen's ink, and cutting the ink into marks with their boxes: which marks there are, and which words they touch, is still yours to read.
 - An OCR cross-check of the handwriting: when your confidence is low, a handwriting OCR engine can read a crop of the photo as a second opinion.
 
 The research behind these rules (anchoring, the capture pipeline, voice verification and the replica) is in the package's `docs/research/`.

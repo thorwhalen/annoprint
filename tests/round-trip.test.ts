@@ -1,0 +1,87 @@
+/** What an export says about a set, and what reading it back gives: pages, status, and the fields other tools have no word for. */
+import { expect, it } from 'vitest';
+import { fromMarkdown, toMarkdown } from '../src/markdown';
+import { AnnotationSet, type Annotation } from '../src/schema';
+import { toW3C } from '../src/w3c';
+
+const setOf = (...annotations: object[]) => AnnotationSet.parse({ id: 's', source: { title: 'T', uri: 'file:t.pdf' }, annotations });
+const back = (...annotations: object[]) => fromMarkdown(toMarkdown(setOf(...annotations)));
+const quote = (exact: string) => ({ exact });
+
+it('keeps each target on its page through Markdown', () => {
+  const [a, b, c] = back(
+    { id: 'A1', status: 'confirmed', targets: [{ page: 3, quote: quote('goals') }] },
+    { id: 'A2', mark: 'arrow', status: 'confirmed', targets: [{ page: 2, quote: quote('from here'), unique: 'start from here now' }, { page: 12, quote: quote('to there') }] },
+    { id: 'A3', status: 'confirmed', targets: [{ page: 4, quote: quote('5" nails') , unique: 'use 5" nails' }, { page: 5, quote: quote('glue') }] },
+  );
+  // the page is not a hint about printed words, so it is no `near`
+  expect(a!.targets).toEqual([{ page: 3, quote: 'goals' }]);
+  expect(b!.targets).toEqual([{ page: 2, quote: { exact: 'from here', prefix: 'start ', suffix: ' now' } }, { page: 12, quote: 'to there' }]);
+  expect(c!.targets.map((t) => t.page)).toEqual([4, 5]); // a quote mark in the printed words does not move the next target
+});
+
+it('reads a page written by hand in the Anchor line, over the Page line, over the default', () => {
+  const pages = (anchor: string, more = '') => fromMarkdown(`### B1 — t\n${more}**Anchor:** ${anchor}`, { page: 9 })[0]!.targets;
+  expect(pages('Page 3: Steps list, "**x**".')).toEqual([{ page: 3, quote: 'x', near: 'Steps list' }]);
+  expect(pages('p. 4 "x y"')).toEqual([{ page: 4, quote: 'x y' }]);
+  expect(pages('page 2, "**a** then"; and "**b**"').map((t) => t.page)).toEqual([2, 2]);
+  expect(pages('page 2, "**a**"', '**Page:** 7\n')[0]!.page).toBe(2);
+  expect(pages('Steps list, "**a**"', '**Page:** 7\n')[0]).toEqual({ page: 7, quote: 'a', near: 'Steps list' });
+  // words that only mention a page, or are printed on it, name none
+  expect(pages('the box under Page 2, "**a**"')[0]!.page).toBe(9);
+  expect(pages('"see it; page 2, **a** below"')[0]!.page).toBe(9);
+  expect(pages('page 0, "**a**"')[0]!.page).toBe(9);
+});
+
+it('keeps the status through Markdown, whatever the commentary says', () => {
+  const targets = [{ page: 1, quote: quote('x') }];
+  const cases: [Annotation['status'], string | undefined][] = [
+    ['draft', undefined], ['draft', 'mine (to confirm)'], ['to-confirm', undefined], ['to-confirm', 'mine (to confirm)'], ['confirmed', undefined], ['confirmed', 'nothing left to confirm'],
+  ];
+  const round = back(...cases.map(([status, commentary], i) => ({ id: `A${i}`, status, targets, ...(commentary ? { commentary } : {}) })));
+  expect(round.map((a) => [a.status, a.commentary])).toEqual(cases);
+});
+
+it('takes a Status line for the status only when it names one, and keeps it as text otherwise', () => {
+  const read = (body: string) => fromMarkdown(`### B1 — t\n**Anchor:** "**x**"\n${body}`)[0]!;
+  expect(read('**Status:** Draft')).toMatchObject({ status: 'draft' });
+  expect(read('**Status:** to confirm\n**Commentary:** c')).toMatchObject({ status: 'to-confirm', commentary: 'c' });
+  expect(read('**Status:** draft\nand a line after')).toMatchObject({ status: 'draft', commentary: 'and a line after' });
+  expect(read('**Commentary:** c\n**Status:** waiting for Sam')).toMatchObject({ status: 'confirmed', commentary: 'c\n**Status:** waiting for Sam' });
+  const commentary = 'c\n**Status:** draft';
+  expect(back({ id: 'A1', status: 'confirmed', targets: [{ page: 1, quote: quote('x') }], commentary })[0]).toMatchObject({ status: 'confirmed', commentary });
+});
+
+it('exports every field of a set to W3C JSON-LD, under an annoprint: key where the model has no term', () => {
+  const box = { x: 0.1, y: 0.2, w: 0.3, h: 0.1 };
+  const set = AnnotationSet.parse({
+    id: 's', title: 'Mine', source: { title: 'T', uri: 'file:t.pdf' },
+    capture: { method: 'photo+voice', by: 'reader' }, labels: { agentNote: 'Notes by the tool' }, frontMatter: { text: 'Read *this* first' },
+    categories: [{ id: 'q', label: 'Question', color: '#123456' }], shapes: [{ id: 'k', label: 'Kind', shape: 'diamond' }],
+    future: 'set',
+    annotations: [{
+      id: 'A1', order: 2, mark: 'arrow', status: 'draft', title: 't', commentary: 'c', category: 'q', shape: 'k',
+      agentNote: 'found on page 4', see: ['A2'], followup: 'ask Sam', future: 'annotation',
+      ocr: { raw: 'r', text: 'rr', confidence: 'low', by: 'model-x', verified: 'voice', future: 'ocr' },
+      related: [{ label: 'L', doc: 'doc:1', url: 'https://example.org/1', note: 'why', future: 'related' }],
+      replies: [{ by: 'Sam', at: '2026-12-01', text: 'yes', future: 'reply' }],
+      targets: [
+        { page: 1, role: 'from', note: 'the box, not the line', unique: 'an x here', rects: [box], box, position: { start: 1, end: 2 }, quote: { exact: 'x', occurrence: 2, future: 'quote' }, future: 'target' },
+        { page: 1, role: 'to', near: 'Review', box, position: { start: 3, end: 4 } },
+      ],
+    }],
+  });
+  const w = toW3C(set) as any;
+  const [a, reply] = w.first.items;
+  expect(a).toMatchObject({ 'annoprint:agentNote': 'found on page 4', 'annoprint:see': ['A2'], 'annoprint:followup': 'ask Sam', 'annoprint:category': 'q', 'annoprint:shape': 'k' });
+  expect(a.target[0]).toMatchObject({ 'annoprint:role': 'from', 'annoprint:note': 'the box, not the line', 'annoprint:unique': 'an x here', 'annoprint:rects': [box] });
+  expect(a.target[1]).toMatchObject({ 'annoprint:role': 'to', 'annoprint:near': 'Review', 'annoprint:position': { start: 3, end: 4 } });
+  const ocr = a.body.find((b: any) => b.purpose === 'annoprint:transcribing');
+  expect(ocr).toMatchObject({ 'annoprint:raw': 'r', 'annoprint:confidence': 'low', 'annoprint:by': 'model-x', 'annoprint:verified': 'voice' });
+  expect(a.body.find((b: any) => b.purpose === 'linking')).toMatchObject({ source: 'https://example.org/1', 'annoprint:doc': 'doc:1', 'annoprint:note': 'why' });
+  expect(w).toMatchObject({ 'annoprint:capture': set.capture, 'annoprint:labels': set.labels, 'annoprint:frontMatter': set.frontMatter, 'annoprint:categories': set.categories, 'annoprint:shapes': set.shapes });
+  // a key the schema does not know is kept at every level, as a rewrite of the set keeps it
+  expect([w, a, a.target[0], ocr, a.body.find((b: any) => b.purpose === 'linking'), reply].map((o) => o['annoprint:future'])).toEqual(['set', 'annotation', 'target', 'ocr', 'related', 'reply']);
+  expect(a.target[0].selector.refinedBy[0]['annoprint:future']).toBe('quote');
+  expect(JSON.stringify(w)).not.toContain('undefined');
+});
