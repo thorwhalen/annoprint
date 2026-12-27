@@ -151,12 +151,14 @@ it('keeps no box of the old measure on a target it cannot anchor', async () => {
 /** Where the one target of a set lands, or its box when it has no quote. */
 const landed = (input: unknown, pdf: Parameters<typeof anchorSet>[1]) => anchorSet(input, pdf).set.annotations[0]!.targets[0]!;
 
-it('takes a box written since as it is, however little it moved', async () => {
+it('takes a box written since as it is, even one moved by a thousandth of the page', async () => {
   const { pdf, before, old } = await madeBefore();
   const [first] = boxesOf(pdf.pages[0]!, 6, 10);
   expect(landed(before({ quote: 'goal', box: first }), pdf).position!.start).toBe(6);
-  const nudged = { ...old, x: old.x + 0.001 };
-  expect(anchorSet(before({ quote: 'nowhere to be found', box: nudged }), pdf).set.annotations[0]!.targets[0]!.box).toEqual(nudged);
+  for (const side of ['x', 'y', 'w', 'h'] as const) {
+    const nudged = { ...old, [side]: old[side] + 0.001 };
+    expect(landed(before({ quote: 'nowhere to be found', box: nudged }), pdf).box).toEqual(nudged);
+  }
 });
 
 it('keeps the box of a mark made into a region, which has no quote', async () => {
@@ -170,6 +172,50 @@ it('keeps the box when the position is no longer that of the passage', async () 
   expect(landed(before({ quote: 'nowhere to be found', position: { start: 0, end: 5 } }), pdf).box).toEqual(old);
 });
 
+it('keeps the box when the position was moved to another place with the same words', async () => {
+  const { pdf, before, old } = await madeBefore();
+  // the set was made of the second 'goal'; the position now says the first
+  const goal = { unique: 'goal there', position: { start: 6, end: 10 } };
+  expect(landed(before({ quote: 'nowhere to be found', ...goal }), pdf).box).toEqual(old);
+  expect(landed(before({ quote: 'nowhere to be found', ...goal, position: { start: 23, end: 27 } }), pdf).box).not.toEqual(old);
+});
+
+it.each([
+  ['its `unique` taken out', { unique: undefined }],
+  ['an empty position', { unique: undefined, position: { start: 6, end: 6 } }],
+  ['a position on a space', { unique: undefined, position: { start: 5, end: 6 } }],
+  ['a position far past the end', { unique: undefined, position: { start: 1e9, end: 1e12 } }],
+])('keeps the box of a target with %s', async (_, change) => {
+  const { pdf, before, old } = await madeBefore();
+  expect(landed(before({ quote: 'nowhere to be found', ...change }), pdf).box).toEqual(old);
+});
+
+it('measures only what is on the page when the position ends past it', async () => {
+  const { pdf, set, before } = await madeBefore();
+  const { box } = landed(before({ quote: 'nowhere to be found', unique: 'second goal there', position: { start: 16, end: 1e12 } }), pdf);
+  expect(box!.x).toBe(set.annotations[0]!.targets[0]!.box!.x);
+  expect(box!.w).toBeGreaterThan(set.annotations[0]!.targets[0]!.box!.w);
+});
+
+it('measures again the box of a phrase that no words around it make unique', async () => {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const page = doc.addPage([600, 800]);
+  page.setRotation(degrees(90));
+  for (let row = 0; row < 9; row++) page.drawText('name date amount signed', { x: 60 + 60 * row, y: 100, size: SIZE, font, rotate: degrees(90) });
+  const pdf = await readPdf(await doc.save());
+  // the first box model took PDF coordinates for places on the page as shown: here, the row is told by x
+  for (let occurrence = 1; occurrence <= 9; occurrence++) {
+    const { set } = anchorSet({ id: 's', source: { title: 'T' }, annotations: [{ id: 'A1', title: 't', targets: [{ page: 1, quote: { exact: 'amount', occurrence } }] }] }, pdf);
+    const target = set.annotations[0]!.targets[0]!;
+    if (occurrence === 5) expect(target.unique).toBeUndefined();
+    const x = 60 + 60 * (occurrence - 1);
+    const old = { x: x / 800, y: 0.5, w: 0.08, h: 0.0333 };
+    const before = { ...set, source: { ...set.source, boxModel: 'helvetica-estimate/1' }, annotations: [{ ...set.annotations[0]!, targets: [{ ...target, quote: 'amount', box: old, rects: [old] }] }] };
+    expect(landed(before, pdf).position).toEqual(target.position);
+  }
+});
+
 it('measures again only under the first box model, and only when the words of the page are the same', async () => {
   const { pdf, before, old } = await madeBefore();
   const lost = before({ quote: 'nowhere to be found' });
@@ -177,11 +223,13 @@ it('measures again only under the first box model, and only when the words of th
   expect(from({})).not.toEqual(old);
   expect(from({ boxModel: undefined })).toEqual(old);
   expect(from({ boxModel: 'helvetica-estimate/2' })).toEqual(old);
+  expect(from({ boxModel: 'glyphs/3' })).toEqual(old);
+  expect(from({ pages: undefined })).toEqual(old);
   expect(from({ textModel: 'some-other/2' })).toEqual(old);
   expect(from({ pages: [{ ...lost.source.pages![0]!, textHash: 'other' }] })).toEqual(old);
 });
 
-it.each([['junk'], [{ length: 2 }], [[null]], [[]]])('anchors a target whose rects are %j', async (rects) => {
+it.each([['junk'], [{ length: 2 }], [[null]], [[]], [undefined]])('anchors a target whose rects are %j', async (rects) => {
   const { pdf, set, before } = await madeBefore();
   expect(landed(before({ rects }), pdf)).toEqual(set.annotations[0]!.targets[0]);
 });

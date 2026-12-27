@@ -5,7 +5,7 @@
  *
  * Plain functions, JSON in and JSON out, so the CLI, an MCP server or a page can call them alike.
  */
-import { fold, resolveTarget, reanchor, storedBox, withoutComputed } from './anchoring';
+import { fold, resolveTarget, reanchor, storedBox, uniqueWindow, withoutComputed } from './anchoring';
 import { parseDroppingOptional } from './lenient';
 import { BOX_MODEL, boxesOf, TEXT_MODEL, unionBox } from './pdf';
 import type { PdfText, PageText } from './pdf';
@@ -56,7 +56,7 @@ const Computed = Target.pick({ rects: true, unique: true });
 /**
  * A target of a set made under the first box model, with the box that model gave its passage measured
  * again, since it can settle a repeat. Only a box known to be computed is touched: the target still has
- * a quote, the page its text, the position its passage (`unique` holds it), and the box is that of the
+ * a quote, the page its text, the position its passage (it gives the same `unique`), and the box is that of the
  * `rects`. Any other may be somebody's, and stays as written.
  */
 function remeasured(t: TargetInput, { source }: SetInput, pages: PageText[]): TargetInput {
@@ -66,7 +66,8 @@ function remeasured(t: TargetInput, { source }: SetInput, pages: PageText[]): Ta
   const page = pages.find((p) => p.n === t.page);
   const known = source.pages?.find((p) => p.n === t.page)?.textHash;
   if (!quote || !box || !position || !rects || !page || known !== textHash(page.text)) return t;
-  if (!unique?.includes(fold(page.text.slice(position.start, position.end)).text)) return t;
+  const passage = fold(page.text.slice(position.start, position.end)).text;
+  if (!passage || unique !== uniqueWindow(page, position.start, position.end)) return t;
   const stored = unionBox(rects);
   // each number was rounded on its own
   if (!stored || (['x', 'y', 'w', 'h'] as const).some((k) => Math.abs(box[k] - stored[k]) > 3e-4)) return t;
