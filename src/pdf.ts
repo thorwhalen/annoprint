@@ -21,8 +21,11 @@ import { charWidth } from './metrics';
 
 /** Names how page text and offsets are produced; bump it if `pageFromItems` changes what text it builds. */
 export const TEXT_MODEL = 'pdfjs-runs/1';
-/** How character boxes are measured: Helvetica width ratios over each pdf.js run (an estimate; exact glyph boxes are a later model). */
-export const BOX_MODEL = 'helvetica-estimate/1';
+/**
+ * How character boxes are measured: Helvetica width ratios over each pdf.js run (an estimate; exact glyph boxes are a later model).
+ * `/2` measures on the page as it is shown; `/1` missed the page's rotation, crop box, origin and unit, and the way of a turned run.
+ */
+export const BOX_MODEL = 'helvetica-estimate/2';
 
 /** A box as fractions of the page's width and height, origin at the top left. */
 export interface Box {

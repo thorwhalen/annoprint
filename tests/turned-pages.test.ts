@@ -5,6 +5,7 @@ import { expect, it } from 'vitest';
 import { anchorSet, checkSet } from '../src/capture';
 import { readPdf } from '../src/node-io';
 import { boxesOf, pageFromItems, unionBox } from '../src/pdf';
+import { AnnotationSet } from '../src/schema';
 
 const WORDS = 'Name an owner for every goal';
 const SIZE = 20;
@@ -103,6 +104,57 @@ it('keeps the text, the positions and the check of a set made before', async () 
   const before = { ...set, annotations: [{ ...set.annotations[0]!, targets: [{ ...target, box: wrong, rects: [wrong] }] }] };
   expect(checkSet(before, pdf)).toMatchObject({ ok: true, problems: [], warnings: [] });
   expect(anchorSet(before, pdf).set).toEqual(set); // anchoring again mends the boxes, and moves nothing else
+});
+
+/** A page turned by a quarter with 'goal' on it twice, and the set the first box model made of the second one. */
+async function madeBefore() {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const page = doc.addPage([600, 800]);
+  page.setRotation(degrees(90));
+  page.drawText('first goal here', { x: 210, y: 320, size: SIZE, font, rotate: degrees(90) });
+  page.drawText('second goal there', { x: 550, y: 290, size: SIZE, font, rotate: degrees(90) });
+  const pdf = await readPdf(await doc.save());
+  const { set } = anchorSet({ id: 's', source: { title: 'T' }, annotations: [{ id: 'A1', title: 't', targets: [{ page: 1, quote: 'second goal' }] }] }, pdf);
+  const old = { x: 0.6875, y: 0.4907, w: 0.1348, h: 0.0333 };
+  /** The old set, with its one target changed. */
+  const before = (change: object = {}) => ({
+    ...set,
+    source: { ...set.source, boxModel: 'helvetica-estimate/1' },
+    annotations: [{ ...set.annotations[0]!, targets: [{ ...set.annotations[0]!.targets[0]!, box: old, rects: [old], ...change }] }],
+  });
+  return { pdf, set, before, old };
+}
+
+it('names the new measure, and still opens a set that names the old one', async () => {
+  const { pdf, set, before } = await madeBefore();
+  expect(set.source.boxModel).toBe('helvetica-estimate/2');
+  expect(AnnotationSet.parse(before())).toEqual(before());
+  expect(checkSet(before(), pdf)).toEqual({ ok: true, problems: [], warnings: [] });
+  expect(anchorSet(before(), pdf).set).toEqual(set);
+});
+
+it('measures the box of an old set again before it settles a repeat with it', async () => {
+  const { pdf, before } = await madeBefore();
+  const { set, notes } = anchorSet(before({ quote: 'goal' }), pdf);
+  expect(notes[0]!.decidedBy).toBe('box');
+  expect(set.annotations[0]!.targets[0]!.position).toEqual({ start: 23, end: 27 });
+});
+
+it('keeps no box of the old measure on a target it cannot anchor', async () => {
+  const { pdf, set, before } = await madeBefore();
+  const { set: kept, problems } = anchorSet(before({ quote: 'nowhere to be found' }), pdf);
+  expect(problems[0]!.reason).toBe('not-found');
+  expect(kept.annotations[0]!.targets[0]!.box).toEqual(set.annotations[0]!.targets[0]!.box);
+});
+
+it('takes a box written since, or one of a page whose words changed, as it is', async () => {
+  const { pdf, set, before } = await madeBefore();
+  const start = (input: unknown) => anchorSet(input, pdf).set.annotations[0]!.targets[0]!.position!.start;
+  const [first] = boxesOf(pdf.pages[0]!, 6, 10);
+  expect(start(before({ quote: 'goal', box: first }))).toBe(6);
+  const revised = { ...before({ quote: 'goal' }), source: { ...set.source, boxModel: 'helvetica-estimate/1', pages: [{ ...set.source.pages![0]!, textHash: 'other' }] } };
+  expect(start(revised)).toBe(6); // the old box as it stands, for want of a better one
 });
 
 it('measures a plain page as before', async () => {

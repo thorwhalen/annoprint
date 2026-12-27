@@ -155,7 +155,7 @@ it('reads any 0.x set, keeps unknown keys, and warns when the text model changed
   const parsed = AnnotationSet.parse(later) as Record<string, unknown>;
   expect(parsed.future).toEqual({ kept: true });
   expect(AnnotationSet.safeParse({ ...later, schema: 'annoprint/annotation-set/1.0' }).success).toBe(false);
-  expect(set.source.boxModel).toBe('helvetica-estimate/1');
+  expect(set.source.boxModel).toBe('helvetica-estimate/2');
   const other = { ...set, source: { ...set.source, textModel: 'some-other/2' } };
   expect(checkSet(other, pdf).warnings.some((w) => w.reason === 'text-model-changed')).toBe(true);
 });

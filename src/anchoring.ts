@@ -250,7 +250,8 @@ export function resolveTarget(pages: PageText[], input: TargetInput, { minQualit
 }
 
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
-const round = (b: Box): Box => ({ x: r4(b.x), y: r4(b.y), w: r4(b.w), h: r4(b.h) });
+/** A box as a set stores it. */
+export const round = (b: Box): Box => ({ x: r4(b.x), y: r4(b.y), w: r4(b.w), h: r4(b.h) });
 
 /** Find an anchored target's passage again on a page (a check, and re-anchoring after the page changed). */
 export function reanchor(page: PageText, target: Target): { start: number; end: number; how: 'exact' | 'fuzzy' } | undefined {

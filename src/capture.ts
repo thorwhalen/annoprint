@@ -5,11 +5,11 @@
  *
  * Plain functions, JSON in and JSON out, so the CLI, an MCP server or a page can call them alike.
  */
-import { resolveTarget, reanchor, withoutComputed } from './anchoring';
+import { resolveTarget, reanchor, round, withoutComputed } from './anchoring';
 import { parseDroppingOptional } from './lenient';
-import { BOX_MODEL, TEXT_MODEL } from './pdf';
+import { BOX_MODEL, boxesOf, TEXT_MODEL, unionBox } from './pdf';
 import type { PdfText, PageText } from './pdf';
-import { AnnotationSet, AnnotationSetInput, SCHEMA_ID, type Annotation, type AnnotationSetInput as SetInput, type Target } from './schema';
+import { AnnotationSet, AnnotationSetInput, SCHEMA_ID, type Annotation, type AnnotationSetInput as SetInput, type Target, type TargetInput } from './schema';
 
 export interface Problem {
   annotation: string;
@@ -50,6 +50,24 @@ export function pageInfo(pdf: PdfText) {
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
 /**
+ * A target of a set made under another box model, with the `box` that model gave its passage measured
+ * again: it can still settle a repeat, and may not be read as a place on the page as shown. A box
+ * written since (it is no longer that of the `rects`) stays, and so does one whose page's text changed.
+ */
+function remeasured(t: TargetInput, { source }: SetInput, pages: PageText[]): TargetInput {
+  if (!source.boxModel || source.boxModel === BOX_MODEL || source.textModel !== TEXT_MODEL) return t;
+  const { box, position, rects } = t as TargetInput & Pick<Target, 'rects'>;
+  const page = pages.find((p) => p.n === t.page);
+  const known = source.pages?.find((p) => p.n === t.page)?.textHash;
+  if (!box || !position || !page || known !== textHash(page.text)) return t;
+  const stored = unionBox(rects ?? []);
+  // each number was rounded on its own
+  if (!stored || (['x', 'y', 'w', 'h'] as const).some((k) => Math.abs(box[k] - stored[k]) > 3e-4)) return t;
+  const now = unionBox(boxesOf(page, position.start, Math.min(position.end, page.text.length)));
+  return now ? { ...t, box: round(now) } : t;
+}
+
+/**
  * Anchor every target of a draft set against the PDF's pages.
  *
  * Returns the anchored set (targets that could not be anchored are kept as written, so nothing
@@ -62,7 +80,8 @@ export function anchorSet(input: unknown, pdf: PdfText, { minQuality = 0.75 } = 
   const problems: Problem[] = [];
   const notes: Note[] = [];
   const annotations: Annotation[] = draft.annotations.map((a, i) => {
-    const targets: Target[] = a.targets.map((t, j) => {
+    const targets: Target[] = a.targets.map((given, j) => {
+      const t = remeasured(given, draft, pdf.pages);
       const r = resolveTarget(pdf.pages, t, { minQuality });
       if (r.ok) {
         notes.push({ annotation: a.id, target: j, how: r.how, quality: Math.round(r.quality * 100) / 100, ...(r.decidedBy ? { decidedBy: r.decidedBy } : {}) });
